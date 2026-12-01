@@ -8,6 +8,7 @@ root = Path(__file__).resolve().parents[1]
 app = root / "runtime/qubevm/qube-android-app"
 lib = root / "runtime/qubevm/qube-android-lib"
 gradle_file = app / "build.gradle"
+lib_gradle_file = lib / "build.gradle"
 manifest_file = app / "src/main/AndroidManifest.xml"
 strings_file = lib / "src/main/res/values/strings.xml"
 activity_file = app / "src/main/java/com/qubevm/main/QubeEmuActivity.java"
@@ -19,7 +20,7 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
         raise SystemExit(f"Esperava encontrar {label} exatamente uma vez; encontrei {count}.")
     return text.replace(old, new, 1)
 
-if not all(path.is_file() for path in (gradle_file, manifest_file, strings_file, activity_file, application_file)):
+if not all(path.is_file() for path in (gradle_file, lib_gradle_file, manifest_file, strings_file, activity_file, application_file)):
     raise SystemExit("Submódulo QubeVM não foi inicializado corretamente.")
 
 gradle = gradle_file.read_text(encoding="utf-8")
@@ -56,6 +57,13 @@ if count != 1:
 gradle = replace_once(gradle, "    compileSdk = 37", "    compileSdk = 36", "compileSdk")
 gradle = replace_once(gradle, "    targetSdk = 37", "    targetSdk = 36", "targetSdk")
 gradle_file.write_text(gradle, encoding="utf-8")
+
+# The library module also uses compileSdk/targetSdk. Keep both modules aligned
+# with the stable SDK packages installed by the workflow.
+lib_gradle = lib_gradle_file.read_text(encoding="utf-8")
+lib_gradle = replace_once(lib_gradle, "    compileSdk = 37", "    compileSdk = 36", "compileSdk da biblioteca")
+lib_gradle = replace_once(lib_gradle, "        targetSdk = 37", "        targetSdk = 36", "targetSdk da biblioteca")
+lib_gradle_file.write_text(lib_gradle, encoding="utf-8")
 
 manifest = manifest_file.read_text(encoding="utf-8")
 manifest = replace_once(manifest, 'android:versionCode="70106"', 'android:versionCode="1"', "versionCode")
