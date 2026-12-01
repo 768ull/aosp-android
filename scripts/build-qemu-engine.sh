@@ -7,7 +7,8 @@ JNI_DIR="$QUBE_DIR/qube-android-lib/src/main/jni"
 CACHE_DIR="$ROOT_DIR/.qemu-downloads"
 mkdir -p "$CACHE_DIR"
 
-: "${ANDROID_NDK_HOME:=${ANDROID_HOME:-}/ndk/30.0.16248370}"
+SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
+ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$SDK_ROOT/ndk/30.0.16248370}"
 if [[ ! -x "$ANDROID_NDK_HOME/ndk-build" && ! -d "$ANDROID_NDK_HOME/toolchains/llvm" ]]; then
   echo "Android NDK r30 não encontrado em: $ANDROID_NDK_HOME" >&2
   exit 1

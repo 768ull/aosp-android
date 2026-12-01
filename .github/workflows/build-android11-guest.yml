@@ -45,10 +45,9 @@ jobs:
           echo "$HOME/bin" >> "$GITHUB_PATH"
 
       - name: Sync Android 11 AOSP source (reuses previous checkout)
-        env:
-          AOSP_DIR: ${{ runner.home }}/aosp/android11
         run: |
           set -euo pipefail
+          AOSP_DIR="$HOME/aosp/android11"
           mkdir -p "$AOSP_DIR"
           cd "$AOSP_DIR"
           if [ ! -d .repo ]; then
@@ -59,10 +58,9 @@ jobs:
           repo sync -j8 -f --force-sync --no-clone-bundle --no-tags
 
       - name: Build real Android 11 ARM64 guest
-        env:
-          AOSP_DIR: ${{ runner.home }}/aosp/android11
         run: |
           set -euo pipefail
+          AOSP_DIR="$HOME/aosp/android11"
           cd "$AOSP_DIR"
           test -f device/generic/qemu/qemu_arm64.mk
           test -f prebuilts/qemu-kernel/arm64/3.18/kernel-qemu2
@@ -73,10 +71,9 @@ jobs:
           m -j"$JOBS" droid
 
       - name: Package Android 11 guest image files
-        env:
-          AOSP_DIR: ${{ runner.home }}/aosp/android11
         run: |
           set -euo pipefail
+          AOSP_DIR="$HOME/aosp/android11"
           OUT="$AOSP_DIR/out/target/product/generic_arm64"
           test -s "$OUT/system.img"
           test -s "$OUT/kernel-ranchu"
