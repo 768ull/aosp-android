@@ -18,6 +18,7 @@
   <remove-project name="device/generic/x86" />
   <remove-project name="device/generic/x86_64" />
 
+  <!-- Keep Cuttlefish ARM64 phone product, kernel and VMM for the Android 11 GUI guest. -->
   <!-- Google Device tree and Prebuilt Kernel repositories. -->
   <remove-project name="device/google/atv" />
   <remove-project name="device/google/bonito" />
@@ -33,9 +34,6 @@
   <remove-project name="device/google/crosshatch" />
   <remove-project name="device/google/crosshatch-kernel" />
   <remove-project name="device/google/crosshatch-sepolicy" />
-  <remove-project name="device/google/cuttlefish" />
-  <remove-project name="device/google/cuttlefish_kernel" />
-  <remove-project name="device/google/cuttlefish_vmm" />
   <remove-project name="device/google/fuchsia" />
   <remove-project name="device/google/muskie" />
   <remove-project name="device/google/taimen" />
