@@ -6,20 +6,13 @@
   <remove-project name="device/amlogic/yukawa" />
   <remove-project name="device/amlogic/yukawa-kernel" />
 
-  <!-- Generic Device tree and Prebuilt Kernel repositories. -->
-  <remove-project name="device/generic/arm64" />
+  <!-- Keep generic ARM64 + QEMU projects: required by the Android 11 qemu_arm64 guest target. -->
   <remove-project name="device/generic/armv7-a-neon" />
   <remove-project name="device/generic/art" />
   <remove-project name="device/generic/car" />
-  <remove-project name="device/generic/common" />
-  <remove-project name="device/generic/goldfish" />
-  <remove-project name="device/generic/goldfish-opengl" />
-  <remove-project name="device/generic/mini-emulator-arm64" />
   <remove-project name="device/generic/mini-emulator-armv7-a-neon" />
   <remove-project name="device/generic/mini-emulator-x86" />
   <remove-project name="device/generic/mini-emulator-x86_64" />
-  <remove-project name="device/generic/opengl-transport" />
-  <remove-project name="device/generic/qemu" />
   <remove-project name="device/generic/trusty" />
   <remove-project name="device/generic/uml" />
   <remove-project name="device/generic/x86" />

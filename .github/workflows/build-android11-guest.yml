@@ -1,0 +1,110 @@
+name: Build Android 11 QEMU guest image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android11-qemu-guest
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build AOSP qemu_arm64-userdebug guest
+    # AOSP full source checkout/build does not fit on a standard GitHub-hosted runner.
+    runs-on: [self-hosted, linux, x64, aosp-builder]
+    timeout-minutes: 1440
+    steps:
+      - name: Checkout manifest repository
+        uses: actions/checkout@v4
+
+      - name: Check AOSP build host capacity
+        run: |
+          set -euo pipefail
+          MEM_KB="$(awk '/MemTotal/ {print $2}' /proc/meminfo)"
+          MEM_GB="$((MEM_KB / 1024 / 1024))"
+          DISK_GB="$(df -BG --output=avail "$HOME" | tail -1 | tr -dc '0-9')"
+          echo "RAM detectada: ${MEM_GB} GiB"
+          echo "Espaço livre em HOME: ${DISK_GB} GiB"
+          if [ "$MEM_GB" -lt 64 ] || [ "$DISK_GB" -lt 400 ]; then
+            echo "O runner precisa de pelo menos 64 GiB RAM e 400 GiB livres para AOSP."
+            exit 1
+          fi
+
+      - name: Install packages and Repo launcher
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git-core gnupg flex bison build-essential zip curl \
+            zlib1g-dev libc6-dev-i386 x11proto-core-dev libx11-dev lib32z1-dev \
+            libgl1-mesa-dev libxml2-utils xsltproc unzip fontconfig python3
+          mkdir -p "$HOME/bin"
+          curl --fail --location --retry 4 https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          chmod a+x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Sync Android 11 AOSP source (reuses previous checkout)
+        env:
+          AOSP_DIR: ${{ runner.home }}/aosp/android11
+        run: |
+          set -euo pipefail
+          mkdir -p "$AOSP_DIR"
+          cd "$AOSP_DIR"
+          if [ ! -d .repo ]; then
+            repo init -u https://github.com/768ull/aosp-android.git -b android-11.0.0 --depth=1
+          else
+            repo init -u https://github.com/768ull/aosp-android.git -b android-11.0.0
+          fi
+          repo sync -j8 -f --force-sync --no-clone-bundle --no-tags
+
+      - name: Build real Android 11 ARM64 guest
+        env:
+          AOSP_DIR: ${{ runner.home }}/aosp/android11
+        run: |
+          set -euo pipefail
+          cd "$AOSP_DIR"
+          test -f device/generic/qemu/qemu_arm64.mk
+          test -f prebuilts/qemu-kernel/arm64/3.18/kernel-qemu2
+          source build/envsetup.sh
+          lunch qemu_arm64-userdebug
+          JOBS="$(nproc)"
+          if [ "$JOBS" -gt 16 ]; then JOBS=16; fi
+          m -j"$JOBS" droid
+
+      - name: Package Android 11 guest image files
+        env:
+          AOSP_DIR: ${{ runner.home }}/aosp/android11
+        run: |
+          set -euo pipefail
+          OUT="$AOSP_DIR/out/target/product/generic_arm64"
+          test -s "$OUT/system.img"
+          test -s "$OUT/kernel-ranchu"
+          PACKAGE="$RUNNER_TEMP/android11-qemu-arm64-guest"
+          mkdir -p "$PACKAGE"
+          cp "$OUT/kernel-ranchu" "$OUT/system.img" "$PACKAGE/"
+          find "$OUT" -maxdepth 1 -type f \
+            \( -name '*.img' -o -name '*.txt' -o -name '*.prop' \) \
+            ! -name 'system.img' -exec cp -t "$PACKAGE" {} +
+          cat > "$PACKAGE/README.txt" <<'EOF'
+          Android 11 AOSP guest for upstream QEMU / ARM64.
+          Product: qemu_arm64-userdebug
+          Device: generic_arm64
+          Source manifest: 768ull/aosp-android, branch android-11.0.0
+          AOSP release tag: android-11.0.0_r8
+          This is a minimal AOSP image for QEMU, not a vendor ROM and not a Google Play image.
+          The image still needs a matching QEMU machine profile and boot arguments in the Android app.
+          EOF
+          cd "$PACKAGE"
+          sha256sum * > SHA256SUMS
+          cd "$RUNNER_TEMP"
+          zip -0 -r android11-qemu-arm64-guest.zip android11-qemu-arm64-guest
+
+      - name: Upload Android 11 guest image
+        uses: actions/upload-artifact@v4
+        with:
+          name: android11-qemu-arm64-guest
+          path: ${{ runner.temp }}/android11-qemu-arm64-guest.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

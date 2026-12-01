@@ -1,0 +1,3 @@
+[submodule "runtime/qubevm"]
+	path = runtime/qubevm
+	url = https://github.com/rhn-1k/QubeVM.git
