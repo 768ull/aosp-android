@@ -6,9 +6,12 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 app = root / "runtime/qubevm/qube-android-app"
+lib = root / "runtime/qubevm/qube-android-lib"
 gradle_file = app / "build.gradle"
 manifest_file = app / "src/main/AndroidManifest.xml"
-strings_file = root / "runtime/qubevm/qube-android-lib/src/main/res/values/strings.xml"
+strings_file = lib / "src/main/res/values/strings.xml"
+activity_file = app / "src/main/java/com/qubevm/main/QubeEmuActivity.java"
+application_file = lib / "src/main/java/com/max2idea/android/qube/main/QubeApplication.java"
 
 def replace_once(text: str, old: str, new: str, label: str) -> str:
     count = text.count(old)
@@ -16,7 +19,7 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
         raise SystemExit(f"Esperava encontrar {label} exatamente uma vez; encontrei {count}.")
     return text.replace(old, new, 1)
 
-if not gradle_file.is_file() or not manifest_file.is_file() or not strings_file.is_file():
+if not all(path.is_file() for path in (gradle_file, manifest_file, strings_file, activity_file, application_file)):
     raise SystemExit("Submódulo QubeVM não foi inicializado corretamente.")
 
 gradle = gradle_file.read_text(encoding="utf-8")
@@ -68,4 +71,31 @@ strings = re.sub(
     flags=re.S,
 )
 strings_file.write_text(strings, encoding="utf-8")
-print("QubeVM preparado: nome Android 11 VM, pacote org.aosp.android11vm e assinatura V1/V2/V3/V4.")
+
+# This build includes only the aarch64 QEMU backend. Force the matching guest architecture,
+# otherwise the upstream app default would attempt to load the absent x86_64 library.
+activity = activity_file.read_text(encoding="utf-8")
+activity = replace_once(
+    activity,
+    "        Config.clientClass = this.getClass();\n        QubeApplication.applyArchQuirks();",
+    "        Config.clientClass = this.getClass();\n"
+    "        QubeApplication.arch = Config.Arch.aarch64;\n"
+    "        QubeApplication.applyArchQuirks();",
+    "arquitetura padrão do QubeVM",
+)
+activity_file.write_text(activity, encoding="utf-8")
+
+# QubeVM upstream enabled KVM merely because the host ABI was ARM64. Check actual access
+# to /dev/kvm so stock Android correctly falls back to TCG instead of failing at VM startup.
+application = application_file.read_text(encoding="utf-8")
+application = replace_once(
+    application,
+    "                Config.enableKVM = isHostArmv8();",
+    "                File kvmDevice = new File(\"/dev/kvm\");\n"
+    "                Config.enableKVM = isHostArmv8() && kvmDevice.exists()\n"
+    "                        && kvmDevice.canRead() && kvmDevice.canWrite();",
+    "detecção real de acesso ao KVM",
+)
+application_file.write_text(application, encoding="utf-8")
+
+print("QubeVM preparado: Android 11 VM ARM64, verificação de /dev/kvm e assinatura V1/V2/V3/V4.")
