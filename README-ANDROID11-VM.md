@@ -1,58 +1,74 @@
-# Android 11 VM — base AOSP
+# Android 11 VM — AOSP ARM64
 
-Este repositório mantém o manifesto PureAOSP baseado no Android 11 e acrescenta a infraestrutura para gerar um aplicativo Android nativo com um motor QEMU ARM64.
+Este projeto está sendo preparado para executar um **Android 11 ARM64 convidado** dentro de um aplicativo Android nativo, sem substituir o Android do telefone.
 
-## Objetivo
+## Arquitetura
 
-Executar um sistema Android 11 convidado em uma máquina virtual isolada, sem substituir o Android 14 do telefone.
+- **Aplicativo hospedeiro:** APK nativo Android ARM64.
+- **Motor:** QEMU 11.1.3 para Android, compilado como biblioteca nativa ARM64 a partir do projeto QubeVM.
+- **Sistema convidado planejado:** produto de telefone AOSP Cuttlefish `aosp_cf_arm64_phone-userdebug`, baseado no manifesto Android 11 deste repositório.
+- **Aceleração:** TCG por software como fallback; KVM só é usado quando o kernel do telefone oferece `/dev/kvm` com acesso real ao aplicativo.
 
-- **Hospedeiro do APK:** Android ARM64 (o aparelho continua com o seu Android atual).
-- **Motor:** QEMU 11.1.3 compilado como bibliotecas nativas Android ARM64, baseado no projeto QubeVM.
-- **Sistema convidado:** alvo AOSP `qemu_arm64-userdebug`, definido pelo projeto `device/generic/qemu`.
-- **Aceleração:** TCG (emulação por software) como caminho compatível; suporte KVM é opcional e só funciona se o kernel do aparelho realmente expuser esse recurso ao aplicativo.
+O produto Cuttlefish ARM64 é o alvo que fornece um sistema Android com perfil de telefone e interface, ao contrário do produto `qemu_arm64` mínimo, destinado principalmente a ADB e aplicações de linha de comando. O alvo `aosp_cf_arm64_phone` existe no AOSP Android 11. <https://android.googlesource.com/device/google/cuttlefish/%2B/refs/tags/android-platform-11.0.0_r13/AndroidProducts.mk>
 
-O alvo AOSP `qemu_arm64` é uma imagem mínima para QEMU upstream. Não é uma ROM de fabricante e não inclui automaticamente Google Play Services, aplicativos de fabricante ou certificação Play Protect.
-
-## Compilações
+## Como compilar
 
 ### 1. APK nativo com o motor QEMU
 
 Abra **Actions → Build Android 11 VM APK (QEMU engine) → Run workflow**.
 
-O workflow compila o QEMU para `arm64-v8a`, monta o aplicativo Android nativo e assina o APK com os quatro GitHub Actions Secrets:
+O workflow compila o QEMU para `arm64-v8a`, prepara o aplicativo nativo e assina com estes GitHub Actions Secrets, já configurados no repositório:
 
 - `ANDROID_KEYSTORE_BASE64`
 - `ANDROID_KEYSTORE_PASSWORD`
 - `ANDROID_KEY_ALIAS`
 - `ANDROID_KEY_PASSWORD`
 
-A keystore é criada apenas no diretório temporário do runner. Ela não é gravada no Git.
+A keystore é decodificada apenas em armazenamento temporário do runner. Ela não é gravada no Git.
 
-O artefato dessa etapa contém o aplicativo e o motor de virtualização. **Ele ainda não é uma imagem Android 11 pronta para iniciar**: a imagem convidada é produzida pela etapa 2.
+**Importante:** esse artefato é o aplicativo hospedeiro com o motor QEMU. Ele não contém a imagem do Android 11 convidado. Não confundir a geração do APK do motor com a inicialização de um Android 11 completo.
 
-### 2. Imagem convidada Android 11
+### 2. Imagem de telefone Android 11 ARM64
 
-Abra **Actions → Build Android 11 QEMU guest image → Run workflow**.
+Abra **Actions → Build Android 11 ARM64 phone guest (Cuttlefish) → Run workflow**.
 
-Esse workflow exige um runner self-hosted Linux x86_64 com Ubuntu 18.04 ou posterior, pelo menos 64 GB de RAM e cerca de 400 GB livres. Esses requisitos vêm da documentação de compilação AOSP; um runner comum hospedado pelo GitHub não oferece o armazenamento necessário.
+Esse workflow usa um runner **self-hosted** Linux x86_64, com pelo menos 64 GiB de RAM e aproximadamente 400 GiB livres. A compilação integral do AOSP é grande demais para o runner hospedado comum do GitHub.
 
-O workflow mantém a árvore AOSP em `$HOME/aosp/android11` para que o `repo sync` e compilações futuras possam reaproveitar os arquivos baixados. Ao final, publica um artefato com os arquivos de boot e imagens gerados em `out/target/product/generic_arm64`.
+O workflow reutiliza a árvore em `$HOME/aosp/android11`, sincroniza o manifesto deste repositório e compila:
 
-### 3. Integração final
+```bash
+source build/envsetup.sh
+lunch aosp_cf_arm64_phone-userdebug
+m -j"$(nproc)" dist
+```
 
-O motor QEMU e a imagem convidada são artefatos separados para evitar colocar centenas de megabytes de imagem de sistema dentro de cada APK. A etapa seguinte será ligar a imagem gerada ao perfil de máquina virtual do aplicativo e automatizar sua instalação no armazenamento privado do app.
+O artefato resultante inclui o pacote de imagens Cuttlefish ARM64 e, quando produzido pelo AOSP, o pacote de ferramentas de host correspondente.
 
-## Limitações importantes
+### 3. Integração e teste de inicialização — etapa ainda pendente
 
-Um aplicativo comum não consegue habilitar o Android Virtualization Framework privilegiado do sistema hospedeiro. Por isso, não presumimos que exista KVM no telefone. O modo TCG não exige root, mas pode ser lento ao emular o sistema convidado. A compatibilidade e o desempenho precisam ser medidos no aparelho real.
+O pacote Cuttlefish é uma imagem de Android 11 com interface de telefone, mas foi projetado para o ambiente Cuttlefish. O fato de a imagem compilar **não prova** que ela inicializará diretamente no perfil QEMU genérico do aplicativo.
 
-## Código de terceiros e licenças
+A próxima integração precisa:
+1. importar e validar a imagem convidada no armazenamento privado do aplicativo;
+2. configurar o perfil QEMU ARM64 com kernel, ramdisk, partições e argumentos de inicialização compatíveis;
+3. testar o boot real até a interface do Android 11;
+4. ajustar entrada por toque/teclado, tela, áudio e rede.
 
-O motor QEMU para Android é incorporado como submódulo do projeto [QubeVM](https://github.com/rhn-1k/QubeVM), fixado em um commit específico e licenciado sob GPLv3. O QEMU e as bibliotecas auxiliares mantêm suas licenças originais. Consulte os arquivos de licença no submódulo antes de redistribuir builds.
+Até que esses testes terminem, não considerar a imagem convidada ou o APK como versão de lançamento pronta.
 
-## Manifesto AOSP
+## Limitações do aparelho hospedeiro
 
-O manifesto deste repositório usa a tag `android-11.0.0_r8`. Para sincronizar a árvore AOSP:
+Um APK comum não pode habilitar o Android Virtualization Framework privilegiado do sistema hospedeiro. Também não pode assumir controle direto de todos os componentes físicos do telefone. O acesso a câmera, microfone, sensores, GPS, rede e arquivos precisa ser feito por permissões e pontes explícitas no aplicativo; a disponibilidade de cada recurso no Android convidado depende dessa integração.
+
+Sem acesso a KVM, o QEMU usa TCG por software. Isso evita exigir root, mas pode deixar o Android convidado lento. A velocidade e a compatibilidade precisam ser medidas no telefone real.
+
+## Código e licenças
+
+O motor Android QEMU é incorporado como submódulo do projeto [QubeVM](https://github.com/rhn-1k/QubeVM), fixado em um commit específico. O projeto QubeVM é licenciado sob GPLv3; o QEMU e suas bibliotecas auxiliares mantêm suas licenças originais. Consulte os arquivos de licença antes de redistribuir binários.
+
+## Manifesto
+
+A base AOSP deste repositório usa a tag `android-11.0.0_r8`. Para sincronizar a árvore:
 
 ```bash
 repo init -u https://github.com/768ull/aosp-android.git -b android-11.0.0
