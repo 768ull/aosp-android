@@ -108,7 +108,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          ./gradlew --no-daemon --stacktrace :qube-android-app:assembleRelease -PuseVenus=false
+          bash ./gradlew --no-daemon --stacktrace :qube-android-app:assembleRelease -PuseVenus=false
 
       - name: Verify APK signature
         shell: bash
