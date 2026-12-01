@@ -126,7 +126,6 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        env:
           QEMU_VERSION: "11.1.3"
         run: |
           bash ./gradlew --no-daemon --stacktrace :qube-android-app:assembleRelease -PuseVenus=false -PqemuVersion=11.1.3
