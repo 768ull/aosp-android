@@ -8,9 +8,12 @@ CACHE_DIR="$ROOT_DIR/.qemu-downloads"
 mkdir -p "$CACHE_DIR"
 
 SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
-ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$SDK_ROOT/ndk/30.0.16248370}"
-if [[ ! -x "$ANDROID_NDK_HOME/ndk-build" && ! -d "$ANDROID_NDK_HOME/toolchains/llvm" ]]; then
-  echo "Android NDK r30 não encontrado em: $ANDROID_NDK_HOME" >&2
+# GitHub-hosted runners may predefine ANDROID_NDK_HOME to an older NDK.
+# This project requires r30, so pin the installed side-by-side SDK package.
+ANDROID_NDK_HOME="$SDK_ROOT/ndk/30.0.16248370"
+if [[ ! -x "$ANDROID_NDK_HOME/ndk-build" || ! -x "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]]; then
+  echo "Android NDK r30 não encontrado/incompleto em: $ANDROID_NDK_HOME" >&2
+  ls -la "$SDK_ROOT/ndk" || true
   exit 1
 fi
 
