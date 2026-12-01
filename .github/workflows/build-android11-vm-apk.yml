@@ -110,17 +110,35 @@ jobs:
         run: |
           bash ./gradlew --no-daemon --stacktrace :qube-android-app:assembleRelease -PuseVenus=false
 
-      - name: Verify APK signature
+      - name: Verify APK signatures V1, V2, V3 and V4
         shell: bash
         run: |
           set -euo pipefail
-          APK="$(find runtime/qubevm/qube-android-app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          OUTPUT_DIR="runtime/qubevm/qube-android-app/build/outputs/apk/release"
+          APK="$(find "$OUTPUT_DIR" -maxdepth 1 -type f -name '*.apk' -print -quit)"
           test -n "$APK"
+          test -s "$APK"
+          IDSIG="${APK}.idsig"
+          if [[ ! -s "$IDSIG" ]]; then
+            echo "Assinatura V4 ausente: arquivo .apk.idsig não foi gerado." >&2
+            exit 1
+          fi
+
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           APKSIGNER="$SDK_ROOT/build-tools/36.0.0/apksigner"
           test -x "$APKSIGNER"
-          "$APKSIGNER" verify --verbose --print-certs "$APK"
+
+          REPORT="$RUNNER_TEMP/android11-apk-signature-report.txt"
+          "$APKSIGNER" verify --verbose --print-certs \
+            --v4-signature-file "$IDSIG" "$APK" | tee "$REPORT"
+
+          grep -Fq "Verified using v1 scheme (JAR signing): true" "$REPORT"
+          grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" "$REPORT"
+          grep -Fq "Verified using v3 scheme (APK Signature Scheme v3): true" "$REPORT"
+          grep -Fq "Verified using v4 scheme (APK Signature Scheme v4): true" "$REPORT"
+
           echo "APK=$APK" >> "$GITHUB_ENV"
+          echo "IDSIG=$IDSIG" >> "$GITHUB_ENV"
 
       - name: Upload signed APK and V4 signature file
         uses: actions/upload-artifact@v4
