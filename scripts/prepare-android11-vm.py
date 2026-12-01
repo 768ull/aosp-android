@@ -53,6 +53,8 @@ replacement = """    signingConfigs {
 gradle, count = signing_block.subn(replacement, gradle, count=1)
 if count != 1:
     raise SystemExit("Não foi possível substituir a configuração de assinatura do QubeVM.")
+gradle = replace_once(gradle, "    compileSdk = 37", "    compileSdk = 36", "compileSdk")
+gradle = replace_once(gradle, "    targetSdk = 37", "    targetSdk = 36", "targetSdk")
 gradle_file.write_text(gradle, encoding="utf-8")
 
 manifest = manifest_file.read_text(encoding="utf-8")
