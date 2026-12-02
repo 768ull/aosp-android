@@ -12,17 +12,17 @@ Este repositório disponibiliza uma ação separada para baixar os instaladores 
 
 ## Arquivos publicados
 
-- **Windows 64-bit:** instalador MSI completo/offline do Chrome Enterprise Stable, publicado diretamente pelo Google.
+- **Windows 64-bit:** instalador EXE standalone/offline completo do Chrome Stable (ChromeStandaloneSetup64.exe), publicado diretamente pelo Google.
 - **Linux Debian/Ubuntu 64-bit:** pacote DEB oficial.
 - **Linux Fedora/openSUSE 64-bit:** pacote RPM oficial.
 - **SHA256SUMS.txt:** hashes SHA-256 dos arquivos publicados.
 - **INSTALLER-INFO.txt:** canal, versões e arquiteturas verificadas durante o download.
 
-O pacote MSI é o instalador autônomo oficial para implantação no Windows. Não é o pequeno instalador web que precisa baixar o navegador durante a instalação. O pacote DEB/RPM também é o pacote oficial de instalação do Chrome para Linux.
+O EXE é o instalador autônomo oficial para Windows 64-bit. Não é o pequeno instalador web que precisa baixar o navegador durante a instalação. O pacote DEB/RPM também é o pacote oficial de instalação do Chrome para Linux.
 
 ## Origem e integridade
 
-Os arquivos são baixados dos servidores oficiais do Google (`dl.google.com`). A ação valida a assinatura Authenticode do MSI e valida nome, versão e arquitetura dos pacotes Linux. Os hashes SHA-256 são gerados depois do download.
+Os arquivos são baixados dos servidores oficiais do Google (`dl.google.com`). A ação valida a assinatura Authenticode do EXE e valida nome, versão e arquitetura dos pacotes Linux. Os hashes SHA-256 são gerados depois do download.
 
 Os instaladores são publicados como ativos de uma **GitHub Release**, separados do código-fonte. Isso evita colocar arquivos binários grandes no histórico Git. Cada execução cria uma nova Release com os instaladores Stable disponíveis naquele momento.
 
