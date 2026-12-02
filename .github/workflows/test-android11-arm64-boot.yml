@@ -57,10 +57,26 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --name android11-aosp-arm64-sdk-image \
             --dir "$RUNNER_TEMP/android11-artifact"
-          IMAGE_DIR="$(find "$RUNNER_TEMP/android11-artifact" -type f -name system.img -printf '%h\n' -quit)"
+
+          # O artifact do GitHub contém o ZIP de imagem produzido pelo workflow
+          # anterior. O gh run download já extrai o ZIP externo do artifact; agora
+          # precisamos extrair também o ZIP interno para acessar system.img.
+          PACKAGE_ARCHIVE="$(find "$RUNNER_TEMP/android11-artifact" -type f -name '*.zip' -print -quit)"
+          if [[ -z "$PACKAGE_ARCHIVE" ]]; then
+            echo "O artifact não contém o pacote ZIP da imagem Android 11." >&2
+            find "$RUNNER_TEMP/android11-artifact" -maxdepth 5 -type f -printf '%p\n' >&2
+            exit 1
+          fi
+
+          EXTRACT_DIR="$RUNNER_TEMP/android11-image-extracted"
+          mkdir -p "$EXTRACT_DIR"
+          unzip -q "$PACKAGE_ARCHIVE" -d "$EXTRACT_DIR"
+          rm -f "$PACKAGE_ARCHIVE"
+
+          IMAGE_DIR="$(find "$EXTRACT_DIR" -type f -name system.img -printf '%h\n' -quit)"
           if [[ -z "$IMAGE_DIR" ]]; then
-            echo "O artefato não contém system.img." >&2
-            find "$RUNNER_TEMP/android11-artifact" -maxdepth 4 -type f -printf '%p\n' >&2
+            echo "O pacote extraído não contém system.img." >&2
+            find "$EXTRACT_DIR" -maxdepth 6 -type f -printf '%p\n' >&2
             exit 1
           fi
           for file in kernel-ranchu ramdisk.img system.img vendor.img package.xml; do
