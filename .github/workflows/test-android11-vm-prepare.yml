@@ -1,0 +1,66 @@
+name: Validate Android 11 VM preparation and virtio-mmio patch
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - android-11.0.0
+    paths:
+      - ".github/workflows/test-android11-vm-prepare.yml"
+      - "scripts/prepare-android11-vm.py"
+      - "overlays/android11/**"
+permissions:
+  contents: read
+concurrency:
+  group: android11-vm-prepare-validation-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  prepare:
+    name: Validate Android 11 app preparation against pinned QubeVM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository and pinned QubeVM submodule
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate Python syntax
+        run: python -m py_compile scripts/prepare-android11-vm.py
+      - name: Apply Android 11 app and machine preparation
+        env:
+          GITHUB_RUN_NUMBER: "3"
+        run: python scripts/prepare-android11-vm.py
+      - name: Verify ARM64 selection, KVM fallback and virtio-mmio disk mapping
+        shell: bash
+        run: |
+          set -euo pipefail
+          ACTIVITY="runtime/qubevm/qube-android-app/src/main/java/com/qubevm/main/QubeEmuActivity.java"
+          APPLICATION="runtime/qubevm/qube-android-lib/src/main/java/com/max2idea/android/qube/main/QubeApplication.java"
+          EXECUTOR="runtime/qubevm/qube-android-lib/src/main/java/com/max2idea/android/qube/jni/VMExecutor.java"
+          INSTALLER="runtime/qubevm/qube-android-lib/src/main/java/com/max2idea/android/qube/main/Android11GuestInstaller.java"
+          PROFILE="runtime/qubevm/qube-android-lib/src/main/java/com/max2idea/android/qube/machine/Android11GuestProfile.java"
+          grep -Fq 'QubeApplication.arch = Config.Arch.aarch64;' "$ACTIVITY"
+          grep -Fq 'kvmDevice.exists()' "$APPLICATION"
+          grep -Fq 'kvmDevice.canRead() && kvmDevice.canWrite()' "$APPLICATION"
+          grep -Fq '"virtio-blk-device".equals(hdInterface)' "$EXECUTOR"
+          grep -Fq '"virtio-blk-device-ro".equals(hdInterface)' "$EXECUTOR"
+          grep -Fq 'paramsList.add("virtio-blk-device,drive=" + driveId)' "$EXECUTOR"
+          grep -Fq 'Android11GuestInstaller' "$INSTALLER"
+          grep -Fq 'virtio-blk-device-ro' "$PROFILE"
+          grep -Fq 'VerifiedBootParams.textproto' "$PROFILE"
+          echo "ANDROID11_PREPARATION=passed"
+          git diff --check
+      - name: Upload prepared source snapshot for diagnosis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android11-prepared-source-diagnostics
+          path: |
+            runtime/qubevm/qube-android-lib/src/main/java/com/max2idea/android/qube/jni/VMExecutor.java
+            runtime/qubevm/qube-android-lib/src/main/java/com/max2idea/android/qube/main/Android11GuestInstaller.java
+            runtime/qubevm/qube-android-lib/src/main/java/com/max2idea/android/qube/machine/Android11GuestProfile.java
+          if-no-files-found: warn
+          retention-days: 7
