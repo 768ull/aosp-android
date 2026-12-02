@@ -1,4 +1,4 @@
-name: Test Android 11 ARM64 on Apple Silicon
+name: Test Android 11 ARM64 with official Android Emulator (TCG)
 
 on:
   workflow_dispatch:
@@ -7,18 +7,24 @@ on:
       - android-11.0.0
     paths:
       - ".github/workflows/test-android11-arm64-boot.yml"
+      - ".github/workflows/test-android11-qemu-boot.yml"
+      - ".github/workflows/build-android11-guest.yml"
+      - "scripts/build-qemu-engine.sh"
+      - "scripts/prepare-android11-vm.py"
+      - "scripts/test-android11-qemu-boot.sh"
+      - "overlays/**"
 
 permissions:
   actions: read
   contents: read
 
 concurrency:
-  group: android11-apple-arm64-boot-${{ github.ref }}
-  cancel-in-progress: true
+  group: android11-official-emulator-arm64-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   apple-arm64:
-    name: Apple macOS — boot Android 11 ARM64
+    name: Official Android Emulator — boot Android 11 ARM64 with TCG
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -80,7 +86,7 @@ jobs:
           done
           echo "ANDROID11_IMAGE_DIR=$IMAGE_DIR" >> "$GITHUB_ENV"
 
-      - name: Install the Apple Silicon Android Emulator
+      - name: Install the official Android Emulator for Apple Silicon
         shell: bash
         run: |
           set -euo pipefail
@@ -149,7 +155,7 @@ jobs:
           print("Configuração confirmada: HVF = off")
           PY
           grep -nE '^\s*(HYPERV|HVF|KVM|HAXM)\s*=' "$FEATURES"
-      - name: Cold boot Android 11 ARM64 with TCG only
+      - name: Cold boot Android 11 ARM64 using official Ranchu QEMU with TCG only
         shell: bash
         timeout-minutes: 35
         run: |
