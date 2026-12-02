@@ -131,6 +131,46 @@ jobs:
           test -s "$RUNNER_TEMP/Android11-AOSP-ARM64-SDK-image.zip"
           ls -lh "$RUNNER_TEMP/Android11-AOSP-ARM64-SDK-image.zip"
 
+      - name: Create compressed QEMU Android 11 guest payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y qemu-utils zip
+          OUT="$RUNNER_TEMP/android11-aosp-arm64-qemu-guest"
+          mkdir -p "$OUT"
+          echo "Convertendo system.img para QCOW2 comprimido sem modificar a imagem original."
+          qemu-img convert -p -f raw -O qcow2 -c "$ANDROID11_IMAGE_DIR/system.img" "$OUT/system.qcow2"
+          for file in kernel-ranchu ramdisk.img vendor.img encryptionkey.img userdata.img VerifiedBootParams.textproto build.prop; do
+            test -s "$ANDROID11_IMAGE_DIR/$file"
+            cp "$ANDROID11_IMAGE_DIR/$file" "$OUT/$file"
+          done
+          (
+            cd "$OUT"
+            {
+              echo "Guest OS: Android 11"
+              echo "API level: 30"
+              echo "Architecture: arm64-v8a"
+              echo "System disk: QCOW2 compressed, read-only at runtime"
+              echo "Kernel: kernel-ranchu"
+              echo "Ramdisk: ramdisk.img"
+              echo "Vendor disk: vendor.img (raw)"
+              echo "The system disk is converted from the official SDK image without guest filesystem changes."
+            } > IMAGE-INFO.txt
+            sha256sum system.qcow2 kernel-ranchu ramdisk.img vendor.img encryptionkey.img userdata.img VerifiedBootParams.textproto build.prop IMAGE-INFO.txt > SHA256SUMS.txt
+            zip -0 -r "$RUNNER_TEMP/Android11-AOSP-ARM64-QEMU-guest.zip" .
+          )
+          ls -lh "$RUNNER_TEMP/Android11-AOSP-ARM64-QEMU-guest.zip" "$OUT/system.qcow2"
+          test -s "$RUNNER_TEMP/Android11-AOSP-ARM64-QEMU-guest.zip"
+
+      - name: Upload compressed QEMU guest payload
+        uses: actions/upload-artifact@v4
+        with:
+          name: android11-aosp-arm64-qemu-guest
+          path: ${{ runner.temp }}/Android11-AOSP-ARM64-QEMU-guest.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
       - name: Upload validated Android 11 ARM64 guest image
         uses: actions/upload-artifact@v4
         with:
