@@ -112,12 +112,12 @@ fi
 
 echo "Compatibilidade Ranchu detectada; prosseguindo com a tentativa de boot."
 
-echo "Iniciando Android 11 ARM64 com QEMU 11.1.3 em TCG multithread, sem janela e com VirtIO GPU 2D."
+echo "Iniciando Android 11 ARM64 em Ranchu com QEMU 11.1.3 e TCG multithread."
 
 "$QEMU_BIN" \
   -name android11-native-qemu \
   -nodefaults \
-  -machine type=virt \
+  -machine type=ranchu \
   -cpu cortex-a53 \
   -smp 4 \
   -m 2048 \
