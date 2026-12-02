@@ -1,0 +1,224 @@
+name: Download official Google Chrome installers
+run-name: "Google Chrome Stable — instaladores offline (execução #${{ github.run_number }})"
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - android-11.0.0
+    paths:
+      - ".github/workflows/download-google-chrome.yml"
+      - "docs/GOOGLE-CHROME-INSTALLERS.md"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: google-chrome-offline-download
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Download and verify official Chrome for Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Download standalone Google Chrome MSI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $Output = Join-Path $env:RUNNER_TEMP "chrome-windows"
+          New-Item -ItemType Directory -Force -Path $Output | Out-Null
+
+          $MsiPath = Join-Path $Output "GoogleChrome-Windows-x64-Offline.msi"
+          $Url = "https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi"
+          Write-Host "Baixando o MSI Stable x64 oficial diretamente de dl.google.com."
+          Invoke-WebRequest -Uri $Url -OutFile $MsiPath
+
+          $Item = Get-Item -LiteralPath $MsiPath
+          if ($Item.Length -lt 50MB) {
+            throw "O MSI baixado é menor que o esperado para um instalador completo: $($Item.Length) bytes."
+          }
+
+          $Signature = Get-AuthenticodeSignature -FilePath $MsiPath
+          if ($Signature.Status -ne "Valid") {
+            throw "A assinatura Authenticode do MSI não é válida: $($Signature.Status) — $($Signature.StatusMessage)"
+          }
+          $Signer = $Signature.SignerCertificate.Subject
+          Write-Host "Assinante do MSI: $Signer"
+          if ($Signer -notmatch "Google LLC") {
+            throw "O MSI não está assinado por Google LLC."
+          }
+
+          # Read ProductVersion and ProductName from the Windows Installer database.
+          $Installer = New-Object -ComObject WindowsInstaller.Installer
+          $Database = $Installer.OpenDatabase($MsiPath, 0)
+          $View = $Database.OpenView('SELECT `Value` FROM `Property` WHERE `Property`=''ProductVersion''')
+          $View.Execute()
+          $Record = $View.Fetch()
+          if (-not $Record) { throw "ProductVersion não encontrado no MSI." }
+          $ChromeVersion = $Record.StringData(1)
+          $View.Close()
+
+          $View = $Database.OpenView('SELECT `Value` FROM `Property` WHERE `Property`=''ProductName''')
+          $View.Execute()
+          $Record = $View.Fetch()
+          $ProductName = if ($Record) { $Record.StringData(1) } else { "Google Chrome" }
+          $View.Close()
+          if ($ProductName -notmatch "Google Chrome") {
+            throw "O MSI não identifica o produto como Google Chrome: $ProductName"
+          }
+
+          $Hash = (Get-FileHash -LiteralPath $MsiPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          @(
+            "Product: $ProductName"
+            "Version: $ChromeVersion"
+            "OS: Windows"
+            "Architecture: x86_64"
+            "Package: MSI standalone/offline"
+            "Publisher: $Signer"
+            "Source: $Url"
+            "SHA256: $Hash"
+            "SizeBytes: $($Item.Length)"
+          ) | Out-File -FilePath (Join-Path $Output "WINDOWS-INSTALLER-INFO.txt") -Encoding utf8
+
+          Get-ChildItem -Path $Output | Format-Table Name, Length
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: chrome-windows-installers
+          path: ${{ runner.temp }}/chrome-windows/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  linux:
+    name: Download and verify official Chrome for Linux x86_64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download official DEB and RPM packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y rpm
+          OUT="$RUNNER_TEMP/chrome-linux"
+          mkdir -p "$OUT"
+
+          DEB="$OUT/GoogleChrome-Linux-x86_64.deb"
+          RPM="$OUT/GoogleChrome-Linux-x86_64.rpm"
+          DEB_URL="https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
+          RPM_URL="https://dl.google.com/linux/direct/google-chrome-stable_current_x86_64.rpm"
+
+          echo "Baixando o pacote DEB Stable x86_64 oficial."
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 30 "$DEB_URL" --output "$DEB"
+          echo "Baixando o pacote RPM Stable x86_64 oficial."
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 30 "$RPM_URL" --output "$RPM"
+
+          test -s "$DEB"
+          test -s "$RPM"
+          test "$(stat -c '%s' "$DEB")" -gt 50000000
+          test "$(stat -c '%s' "$RPM")" -gt 50000000
+
+          mapfile -t DEB_INFO < <(dpkg-deb -f "$DEB" Package Version Architecture)
+          [[ "${DEB_INFO[0]}" == "google-chrome-stable" ]]
+          [[ "${DEB_INFO[2]}" == "amd64" ]]
+
+          RPM_INFO="$(rpm -qp --qf '%{NAME}|%{VERSION}-%{RELEASE}|%{ARCH}' "$RPM")"
+          IFS='|' read -r RPM_NAME RPM_VERSION RPM_ARCH <<< "$RPM_INFO"
+          [[ "$RPM_NAME" == "google-chrome-stable" ]]
+          [[ "$RPM_ARCH" == "x86_64" ]]
+
+          DEB_HASH="$(sha256sum "$DEB" | awk '{print $1}')"
+          RPM_HASH="$(sha256sum "$RPM" | awk '{print $1}')"
+          {
+            echo "Product: Google Chrome Stable"
+            echo "OS: Linux"
+            echo "Architecture: x86_64"
+            echo "DEB package: ${DEB_INFO[0]} ${DEB_INFO[1]} (${DEB_INFO[2]})"
+            echo "DEB source: $DEB_URL"
+            echo "DEB SHA256: $DEB_HASH"
+            echo "RPM package: $RPM_NAME $RPM_VERSION ($RPM_ARCH)"
+            echo "RPM source: $RPM_URL"
+            echo "RPM SHA256: $RPM_HASH"
+          } > "$OUT/LINUX-INSTALLER-INFO.txt"
+
+          ls -lh "$OUT"
+
+      - name: Upload Linux installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: chrome-linux-installers
+          path: ${{ runner.temp }}/chrome-linux/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    name: Publish separate Google Chrome download release
+    runs-on: ubuntu-24.04
+    needs:
+      - windows
+      - linux
+    timeout-minutes: 15
+    steps:
+      - name: Download Windows and Linux installer artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: chrome-*-installers
+          path: chrome-offline-installers
+          merge-multiple: true
+
+      - name: Validate files and generate SHA-256 manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s chrome-offline-installers/GoogleChrome-Windows-x64-Offline.msi
+          test -s chrome-offline-installers/GoogleChrome-Linux-x86_64.deb
+          test -s chrome-offline-installers/GoogleChrome-Linux-x86_64.rpm
+          (
+            cd chrome-offline-installers
+            sha256sum               GoogleChrome-Windows-x64-Offline.msi               GoogleChrome-Linux-x86_64.deb               GoogleChrome-Linux-x86_64.rpm               > SHA256SUMS.txt
+            {
+              echo "Google Chrome Stable — instaladores oficiais completos"
+              echo "Gerado em: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+              echo
+              cat WINDOWS-INSTALLER-INFO.txt
+              echo
+              cat LINUX-INSTALLER-INFO.txt
+              echo
+              echo "Os instaladores foram baixados de dl.google.com."
+              echo "Consulte SHA256SUMS.txt para conferir os hashes dos arquivos."
+            } > INSTALLER-INFO.txt
+          )
+          find chrome-offline-installers -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
+
+      - name: Publish installers as separate GitHub Release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: google-chrome-offline-${{ github.run_number }}-${{ github.run_attempt }}
+          name: Google Chrome Stable — instaladores offline #${{ github.run_number }}
+          body: |
+            Instaladores oficiais completos do Google Chrome Stable, baixados diretamente dos servidores do Google.
+
+            Arquivos:
+            - GoogleChrome-Windows-x64-Offline.msi — Windows 64-bit, MSI standalone/offline.
+            - GoogleChrome-Linux-x86_64.deb — Debian/Ubuntu 64-bit.
+            - GoogleChrome-Linux-x86_64.rpm — Fedora/openSUSE 64-bit.
+            - SHA256SUMS.txt — hashes SHA-256.
+            - INSTALLER-INFO.txt — versões, arquiteturas e origem dos pacotes.
+
+            Os instaladores estão anexados separadamente nesta Release; nenhum binário foi adicionado ao histórico Git do código-fonte.
+          files: |
+            chrome-offline-installers/GoogleChrome-Windows-x64-Offline.msi
+            chrome-offline-installers/GoogleChrome-Linux-x86_64.deb
+            chrome-offline-installers/GoogleChrome-Linux-x86_64.rpm
+            chrome-offline-installers/SHA256SUMS.txt
+            chrome-offline-installers/INSTALLER-INFO.txt
+            chrome-offline-installers/WINDOWS-INSTALLER-INFO.txt
+            chrome-offline-installers/LINUX-INSTALLER-INFO.txt
+          draft: false
+          prerelease: false
+          make_latest: false
