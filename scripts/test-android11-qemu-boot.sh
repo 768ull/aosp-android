@@ -43,11 +43,45 @@ create_overlay() {
 }
 create_overlay "$IMAGE_DIR/encryptionkey.img" "$OUT_DIR/encryptionkey.img.qcow2" 18M
 create_overlay "$IMAGE_DIR/userdata.img" "$OUT_DIR/userdata-qemu.img.qcow2" 2G
-create_overlay "" "$OUT_DIR/cache.img.qcow2" 64M
+
+CACHE_BASE="$IMAGE_DIR/cache.img"
+if [[ ! -s "$CACHE_BASE" ]]; then
+  CACHE_BASE="$OUT_DIR/cache-base.img"
+  truncate -s 64M "$CACHE_BASE"
+  MKFS="$(command -v mke2fs || true)"
+  if [[ -z "$MKFS" && -x "$(brew --prefix e2fsprogs)/sbin/mke2fs" ]]; then
+    MKFS="$(brew --prefix e2fsprogs)/sbin/mke2fs"
+  fi
+  if [[ -z "$MKFS" ]]; then
+    echo "mke2fs não encontrado para preparar a partição cache." >&2
+    exit 2
+  fi
+  "$MKFS" -F -t ext4 -L cache "$CACHE_BASE" >/dev/null
+fi
+create_overlay "$CACHE_BASE" "$OUT_DIR/cache.img.qcow2" 64M
+
+VBMETA_ARGS=""
+if [[ -s "$IMAGE_DIR/VerifiedBootParams.textproto" ]]; then
+  read -r VBMETA_DIGEST VBMETA_SIZE < <(python3 - "$IMAGE_DIR/VerifiedBootParams.textproto" <<'PY'
+import pathlib
+import re
+import sys
+
+raw = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+digest_match = re.search(r'(?im)^\\s*(?:vbmeta_)?digest\\s*:\\s*["\\']?([0-9a-f]{64})', raw)
+size_match = re.search(r'(?im)^\\s*(?:vbmeta_)?size\\s*:\\s*["\\']?([0-9]+)', raw)
+print((digest_match.group(1) if digest_match else ""), (size_match.group(1) if size_match else ""))
+PY
+  )
+  if [[ "$VBMETA_DIGEST" =~ ^[0-9a-f]{64}$ && "$VBMETA_SIZE" =~ ^[0-9]+$ ]]; then
+    VBMETA_ARGS="androidboot.vbmeta.digest=$VBMETA_DIGEST androidboot.vbmeta.hash_alg=sha256 androidboot.vbmeta.size=$VBMETA_SIZE"
+  fi
+fi
 
 BOOT_LOG="$OUT_DIR/android11-qemu-serial.log"
 HOST_LOG="$OUT_DIR/android11-qemu-host.log"
-APPEND="8250.nr_uarts=1 no_timer_check keep_bootcon earlyprintk=ttyAMA0 console=ttyAMA0,115200 mac80211_hwsim.channels=2 loop.max_part=7 printk.devkmsg=on android.bootanim=0 android.qemud=1 androidboot.boot_devices=a003600.virtio_mmio androidboot.hardware=ranchu androidboot.hardware.vulkan=ranchu androidboot.serialno=AOSP11QEMU qemu=1 qemu.avd_name=android11-native-qemu qemu.dalvik.vm.heapsize=512m qemu.encrypt=1"
+APPEND="8250.nr_uarts=1 no_timer_check keep_bootcon earlyprintk=ttyAMA0 console=ttyAMA0,115200 mac80211_hwsim.channels=2 loop.max_part=7 printk.devkmsg=on android.bootanim=0 android.qemud=1 androidboot.boot_devices=a003600.virtio_mmio androidboot.hardware=ranchu androidboot.hardware.vulkan=ranchu androidboot.serialno=AOSP11QEMU qemu=1 qemu.avd_name=android11-native-qemu qemu.camera_hq_edge_processing=0 qemu.camera_protocol_ver=1 qemu.dalvik.vm.heapsize=512m qemu.encrypt=1 qemu.gles=1 qemu.gltransport=pipe qemu.gltransport.drawFlushInterval=800 qemu.opengles.version=196609 qemu.settings.system.screen_off_timeout=2147483647 qemu.skin=1080x1920 qemu.uirenderer=skiagl qemu.vsync=60 qemu.wifi=1"
+if [[ -n "$VBMETA_ARGS" ]]; then APPEND="$APPEND $VBMETA_ARGS"; fi
 
 echo "QEMU: $("$QEMU_BIN" --version | head -1)"
 echo "Imagem: $IMAGE_DIR"
