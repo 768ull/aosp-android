@@ -66,7 +66,7 @@ fi
 
 BOOT_LOG="$OUT_DIR/android11-qemu-serial.log"
 HOST_LOG="$OUT_DIR/android11-qemu-host.log"
-APPEND="8250.nr_uarts=1 no_timer_check keep_bootcon earlyprintk=ttyAMA0 console=ttyAMA0,115200 mac80211_hwsim.channels=2 loop.max_part=7 printk.devkmsg=on android.bootanim=0 android.qemud=1 androidboot.boot_devices=a003600.virtio_mmio androidboot.hardware=ranchu androidboot.hardware.vulkan=ranchu androidboot.serialno=AOSP11QEMU qemu=1 qemu.avd_name=android11-native-qemu qemu.camera_hq_edge_processing=0 qemu.camera_protocol_ver=1 qemu.dalvik.vm.heapsize=512m qemu.encrypt=1 qemu.gles=0 qemu.opengles.version=0 qemu.settings.system.screen_off_timeout=2147483647 qemu.skin=1080x1920 qemu.uirenderer=skiagl qemu.vsync=60 qemu.wifi=1"
+APPEND="8250.nr_uarts=1 no_timer_check keep_bootcon earlyprintk=ttyAMA0 console=ttyAMA0,115200 androidboot.console=ttyAMA0 mac80211_hwsim.channels=2 loop.max_part=7 printk.devkmsg=on android.bootanim=0 androidboot.boot_devices=a003600.virtio_mmio androidboot.hardware=ranchu androidboot.hardware.vulkan=ranchu androidboot.serialno=AOSP11QEMU qemu=1 qemu.avd_name=android11-native-qemu qemu.camera_hq_edge_processing=0 qemu.camera_protocol_ver=1 qemu.dalvik.vm.heapsize=512m qemu.encrypt=1 qemu.gles=0 qemu.opengles.version=0 qemu.settings.system.screen_off_timeout=2147483647 qemu.skin=1080x1920 qemu.uirenderer=skiagl qemu.vsync=60 qemu.wifi=1"
 if [[ -n "$VBMETA_ARGS" ]]; then
   APPEND="$APPEND $VBMETA_ARGS"
 fi
@@ -165,6 +165,7 @@ trap cleanup EXIT
 
 DEADLINE=$((SECONDS + BOOT_TIMEOUT_SECONDS))
 BOOTED=0
+FAILURE_REASON=""
 while (( SECONDS < DEADLINE )); do
   if [[ -s "$BOOT_LOG" ]] && grep -Eqi 'sys\.boot_completed=1|processing action \(sys\.boot_completed=1\)|boot_completed=1' "$BOOT_LOG"; then
     BOOTED=1
@@ -172,10 +173,24 @@ while (( SECONDS < DEADLINE )); do
   fi
   if ! kill -0 "$QEMU_PID" 2>/dev/null; then
     echo "QEMU encerrou antes de Android 11 sinalizar o boot completo." >&2
+    FAILURE_REASON="qemu_exited_before_boot"
+    break
+  fi
+
+  # The vendor HWC and Sensors HAL are critical to this Ranchu image. If init
+  # reports that both have exhausted their restart budget, the framework is
+  # already in a guaranteed restart loop; stop early and preserve logcat.
+  if grep -Fq "updatable process 'vendor.hwcomposer-2-3' exited 4 times before boot completed" "$BOOT_LOG" \
+      && grep -Fq "updatable process 'vendor.sensors-hal-2-1-multihal' exited 4 times before boot completed" "$BOOT_LOG"; then
+    echo "HAL crash loop confirmado: hwcomposer e sensors já excederam o limite de reinicializações." >&2
+    FAILURE_REASON="vendor_hwc_and_sensors_crash_loop"
     break
   fi
   sleep 5
 done
+if [[ "$BOOTED" -ne 1 && -z "$FAILURE_REASON" ]]; then
+  FAILURE_REASON="boot_timeout"
+fi
 
 {
   echo "QEMU_VERSION=$QEMU_VERSION"
@@ -189,6 +204,9 @@ done
   echo "BOOT_TIMEOUT_SECONDS=$BOOT_TIMEOUT_SECONDS"
   echo "BOOTED=$BOOTED"
   echo "STATUS=$([[ "$BOOTED" -eq 1 ]] && printf passed || printf boot_failed)"
+  echo "FAILURE_REASON=$FAILURE_REASON"
+  echo "ANDROIDBOOT_CONSOLE=ttyAMA0"
+  echo "LOGCAT_BRIDGE=goldfish-logcat -Q (console redirect enabled)"
   echo "RANCHU_MACHINE=1"
   echo "ANDROID_GOLDFISH_PIPE=1"
   echo "GOLDFISH_FRAMEBUFFER=1"
