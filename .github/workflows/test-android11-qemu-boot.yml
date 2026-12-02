@@ -35,7 +35,7 @@ jobs:
           sw_vers
           brew --version
 
-      - name: Locate latest successful Android 11 ARM64 image artifact
+      - name: Wait for the newest Android 11 ARM64 guest image
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -45,16 +45,34 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --workflow build-android11-guest.yml \
             --branch android-11.0.0 \
-            --status success \
             --limit 1 \
             --json databaseId \
             --jq '.[0].databaseId')"
           if [[ -z "$RUN_ID" || "$RUN_ID" == "null" ]]; then
-            echo "Nenhuma imagem Android 11 ARM64 validada foi encontrada." >&2
+            echo "Nenhuma execução de imagem Android 11 ARM64 foi encontrada." >&2
             exit 1
           fi
-          echo "ANDROID11_IMAGE_RUN_ID=$RUN_ID" >> "$GITHUB_ENV"
-          echo "Imagem obtida da execução: $RUN_ID"
+          echo "Aguardando a execução mais recente da imagem: $RUN_ID"
+          DEADLINE=$((SECONDS + 5400))
+          while (( SECONDS < DEADLINE )); do
+            INFO="$(gh run view "$RUN_ID" \
+              --repo "$GITHUB_REPOSITORY" \
+              --json status,conclusion,databaseId)"
+            STATUS="$(jq -r '.status' <<< "$INFO")"
+            CONCLUSION="$(jq -r '.conclusion // empty' <<< "$INFO")"
+            echo "Imagem $RUN_ID: status=$STATUS conclusion=$CONCLUSION"
+            if [[ "$STATUS" == "completed" ]]; then
+              if [[ "$CONCLUSION" != "success" ]]; then
+                echo "A execução mais recente da imagem terminou sem sucesso." >&2
+                exit 1
+              fi
+              echo "ANDROID11_IMAGE_RUN_ID=$RUN_ID" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "Tempo limite aguardando a nova imagem convidada Android 11." >&2
+          exit 1
 
       - name: Download and extract Android 11 guest image
         env:
