@@ -96,7 +96,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          brew install glib pixman libslirp pkg-config meson ninja e2fsprogs
+          brew install glib pixman libslirp virglrenderer pkg-config meson ninja e2fsprogs
 
       - name: Build QEMU 11.1.3 for Apple Silicon host
         shell: bash
@@ -114,6 +114,9 @@ jobs:
           ../configure \
             --target-list=aarch64-softmmu \
             --disable-werror \
+            --enable-cocoa \
+            --enable-opengl \
+            --enable-virglrenderer \
             --disable-gtk \
             --disable-sdl \
             --disable-curses \
@@ -128,7 +131,7 @@ jobs:
           test -x "$QEMU_IMG"
           "$QEMU_BIN" --version
           "$QEMU_IMG" --version
-          "$QEMU_BIN" -device help | grep -E 'virtio-(blk|gpu|net|rng)-(device|pci)' > "$RUNNER_TEMP/android11-qemu-devices.txt"
+          "$QEMU_BIN" -device help | grep -E 'virtio-(blk|gpu|net|rng)-(device|pci)|virtio-gpu-gl-device' > "$RUNNER_TEMP/android11-qemu-devices.txt"
           cat "$RUNNER_TEMP/android11-qemu-devices.txt"
           echo "QEMU_BIN=$QEMU_BIN" >> "$GITHUB_ENV"
           echo "QEMU_IMG=$QEMU_IMG" >> "$GITHUB_ENV"
