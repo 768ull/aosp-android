@@ -65,9 +65,8 @@ if [[ -s "$IMAGE_DIR/VerifiedBootParams.textproto" ]]; then
 fi
 
 BOOT_LOG="$OUT_DIR/android11-qemu-serial.log"
-LOGCAT_LOG="$OUT_DIR/android11-qemu-logcat.log"
 HOST_LOG="$OUT_DIR/android11-qemu-host.log"
-APPEND="8250.nr_uarts=1 no_timer_check keep_bootcon earlyprintk=ttyAMA0 console=ttyAMA0,115200 androidboot.console=hvc1 androidboot.logcat=*:V androidboot.selinux=permissive mac80211_hwsim.channels=2 loop.max_part=7 printk.devkmsg=on android.bootanim=0 androidboot.boot_devices=a003600.virtio_mmio androidboot.hardware=ranchu androidboot.hardware.vulkan=ranchu androidboot.serialno=AOSP11QEMU qemu=1 qemu.avd_name=android11-native-qemu qemu.camera_hq_edge_processing=0 qemu.camera_protocol_ver=1 qemu.dalvik.vm.heapsize=512m qemu.encrypt=1 qemu.gles=0 qemu.opengles.version=0 qemu.settings.system.screen_off_timeout=2147483647 qemu.skin=1080x1920 qemu.uirenderer=skiagl qemu.vsync=60 qemu.wifi=1"
+APPEND="8250.nr_uarts=1 no_timer_check keep_bootcon earlyprintk=ttyAMA0 console=ttyAMA0,115200 androidboot.console=ttyAMA0 androidboot.logcat=*:V mac80211_hwsim.channels=2 loop.max_part=7 printk.devkmsg=on android.bootanim=0 androidboot.boot_devices=a003600.virtio_mmio androidboot.hardware=ranchu androidboot.hardware.vulkan=ranchu androidboot.serialno=AOSP11QEMU qemu=1 qemu.avd_name=android11-native-qemu qemu.camera_hq_edge_processing=0 qemu.camera_protocol_ver=1 qemu.dalvik.vm.heapsize=512m qemu.encrypt=1 qemu.gles=0 qemu.opengles.version=0 qemu.settings.system.screen_off_timeout=2147483647 qemu.skin=1080x1920 qemu.uirenderer=skiagl qemu.vsync=60 qemu.wifi=1"
 if [[ -n "$VBMETA_ARGS" ]]; then
   APPEND="$APPEND $VBMETA_ARGS"
 fi
@@ -145,11 +144,6 @@ echo "Iniciando Android 11 ARM64 em Ranchu com QEMU 11.1.3 e TCG multithread."
   -drive "if=none,index=4,id=system,file=$SYSTEM_IMAGE,format=$SYSTEM_FORMAT,readonly=on" \
   -device virtio-blk-device,drive=system \
   -device virtio-rng-device \
-  -chardev null,id=forhvc0 \
-  -chardev "file,id=forhvc1,path=$LOGCAT_LOG" \
-  -device virtio-serial-device \
-  -device virtconsole,chardev=forhvc0 \
-  -device virtconsole,chardev=forhvc1 \
   -device virtio-gpu-device \
   -device virtio-keyboard-device \
   -device virtio-tablet-device \
@@ -198,6 +192,14 @@ if [[ "$BOOTED" -ne 1 && -z "$FAILURE_REASON" ]]; then
   FAILURE_REASON="boot_timeout"
 fi
 
+# Android 11 goldfish-logcat -Q redirects to androidboot.console. The PL011
+# serial console is already the kernel console, so logcat and kernel output
+# are captured together by BOOT_LOG without changing SELinux policy.
+LOGCAT_CAPTURED=0
+if grep -Eq '^[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}' "$BOOT_LOG"; then
+  LOGCAT_CAPTURED=1
+fi
+
 {
   echo "QEMU_VERSION=$QEMU_VERSION"
   echo "QEMU_IMG_VERSION=$QEMU_IMG_VERSION"
@@ -212,12 +214,10 @@ fi
   echo "STATUS=$([[ "$BOOTED" -eq 1 ]] && printf passed || printf boot_failed)"
   echo "FAILURE_REASON=$FAILURE_REASON"
   echo "ANDROIDBOOT_KERNEL_CONSOLE=ttyAMA0"
-  echo "ANDROIDBOOT_LOGCAT_CONSOLE=hvc1"
+  echo "ANDROIDBOOT_LOGCAT_CONSOLE=ttyAMA0"
   echo "ANDROIDBOOT_LOGCAT_FILTER=*:V"
-  echo "ANDROIDBOOT_SELINUX=permissive (diagnostic run only)"
-  echo "LOGCAT_BRIDGE=virtio-serial hvc0=null hvc1=$LOGCAT_LOG"
-  echo "LOGCAT_LOG=$LOGCAT_LOG"
-  echo "LOGCAT_CAPTURED=$([[ -s "$LOGCAT_LOG" ]] && printf yes || printf no)"
+  echo "LOGCAT_ROUTE=PL011 serial ttyAMA0 -> $BOOT_LOG"
+  echo "LOGCAT_CAPTURED=$LOGCAT_CAPTURED"
   echo "RANCHU_MACHINE=1"
   echo "ANDROID_GOLDFISH_PIPE=1"
   echo "GOLDFISH_FRAMEBUFFER=1"
@@ -226,7 +226,6 @@ fi
   echo "GOLDFISH_EVENTS=1"
   echo "GOLDFISH_SYNC=1"
   echo "SERIAL_LOG=$BOOT_LOG"
-  echo "LOGCAT_LOG=$LOGCAT_LOG"
 } > "$OUT_DIR/RESULT.txt"
 
 if [[ "$BOOTED" -ne 1 ]]; then
