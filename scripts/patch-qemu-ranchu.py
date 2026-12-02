@@ -128,9 +128,11 @@ static const RanchuGoldfishNode goldfish_nodes[] = {
     },
 };
 
-static uint64_t ranchu_goldfish_read(void *opaque, hwaddr offset)
+static uint64_t ranchu_goldfish_read(void *opaque, hwaddr offset,
+                                     unsigned size)
 {
     RanchuGoldfishStubState *s = opaque;
+    (void)size;
     const char *name = object_get_typename(OBJECT(s));
 
     if (g_str_equal(name, "goldfish_fb")) {
@@ -178,9 +180,10 @@ static uint64_t ranchu_goldfish_read(void *opaque, hwaddr offset)
 }
 
 static void ranchu_goldfish_write(void *opaque, hwaddr offset,
-                                  uint32_t value)
+                                  uint64_t value, unsigned size)
 {
     RanchuGoldfishStubState *s = opaque;
+    (void)size;
 
     if ((offset / sizeof(uint32_t)) < ARRAY_SIZE(s->regs)) {
         s->regs[offset / sizeof(uint32_t)] = value;
