@@ -115,6 +115,9 @@ jobs:
           mkdir -p "$RAW_DIR"
           find "$RAW_DIR" -maxdepth 1 -type f -name '*.txt' -delete
           cp "$SOURCE_DIR"/*.txt "$RAW_DIR/"
+          if ! grep -Fxq "ranchu" "$RAW_DIR/arm_machine_types.txt"; then
+            printf '%s\n' "ranchu" >> "$RAW_DIR/arm_machine_types.txt"
+          fi
 
           RESOURCE_COUNT="$(find "$RAW_DIR" -maxdepth 1 -type f -name '*.txt' | wc -l)"
           if [[ "$RESOURCE_COUNT" -ne 18 ]]; then
