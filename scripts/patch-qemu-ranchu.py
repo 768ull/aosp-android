@@ -402,6 +402,7 @@ def main() -> int:
             "    .parent = TYPE_VIRT_MACHINE,\n"
             "    .class_init = ranchu_machine_class_init,\n"
             "    .instance_init = ranchu_machine_instance_init,\n"
+            "    .interfaces = arm_aarch64_machine_interfaces,\n"
             "};\n"
             "\n"
         )
