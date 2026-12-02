@@ -109,13 +109,17 @@ jobs:
             --disable-spice \
             --disable-docs \
             --disable-guest-agent
-          make -j2 qemu-system-aarch64
+          make -j2 qemu-system-aarch64 qemu-img
           QEMU_BIN="$SRC/build/qemu-system-aarch64"
+          QEMU_IMG="$SRC/build/qemu-img"
           test -x "$QEMU_BIN"
+          test -x "$QEMU_IMG"
           "$QEMU_BIN" --version
+          "$QEMU_IMG" --version
           "$QEMU_BIN" -device help | grep -E 'virtio-(blk|gpu|net|rng)-(device|pci)' > "$RUNNER_TEMP/android11-qemu-devices.txt"
           cat "$RUNNER_TEMP/android11-qemu-devices.txt"
           echo "QEMU_BIN=$QEMU_BIN" >> "$GITHUB_ENV"
+          echo "QEMU_IMG=$QEMU_IMG" >> "$GITHUB_ENV"
 
       - name: Boot Android 11 with native QEMU and software TCG
         shell: bash
