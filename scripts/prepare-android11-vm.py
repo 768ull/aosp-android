@@ -100,6 +100,12 @@ lib_gradle = replace_once(lib_gradle, "        targetSdk = 37", "        targetS
 lib_gradle_file.write_text(lib_gradle, encoding="utf-8")
 
 manifest = manifest_file.read_text(encoding="utf-8")
+manifest = replace_once(
+    manifest,
+    '<manifest xmlns:android="http://schemas.android.com/apk/res/android"',
+    '<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"',
+    "namespace tools para substituir o ícone herdado",
+)
 build_number = os.environ.get("GITHUB_RUN_NUMBER", "3")
 if not build_number.isdigit() or int(build_number) < 3:
     raise SystemExit("GITHUB_RUN_NUMBER inválido para gerar uma versão atualizável.")
@@ -109,7 +115,7 @@ manifest = replace_once(manifest, 'android:versionName="7.1.6"', f'android:versi
 manifest = replace_once(
     manifest,
     '<application android:label="@string/app_name">',
-    '<application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:extractNativeLibs="true">',
+    '<application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" tools:replace="android:icon">',
     "extração compatível das bibliotecas nativas",
 )
 if "android.permission.INTERNET" not in manifest:
