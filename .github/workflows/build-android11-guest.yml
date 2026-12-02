@@ -1,4 +1,4 @@
-name: Build Android 11 ARM64 guest for QEMU
+name: Prepare Android 11 ARM64 guest image
 
 on:
   workflow_dispatch:
@@ -7,179 +7,135 @@ on:
       - android-11.0.0
     paths:
       - ".github/workflows/build-android11-guest.yml"
-      - "default.xml"
-      - "remove.xml"
-      - "aosp-device.mk"
+      - "README.md"
+      - "README-ANDROID11-VM.md"
 
 permissions:
   contents: read
 
+# Use a unique concurrency group so an old queued self-hosted job cannot block
+# this GitHub-hosted runner job.
 concurrency:
-  group: android11-arm64-qemu-guest
+  group: android11-arm64-sdk-image-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build AOSP Android 11 ARM64 emulator guest
-    # A full AOSP build requires a persistent Linux x86_64 machine with
-    # substantial RAM and disk. Do not send this job to a small hosted runner.
-    runs-on: [self-hosted, linux, x64, aosp-builder]
-    timeout-minutes: 1440
+  image:
+    name: Download and package pure Android 11 ARM64 SDK image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     steps:
-      - name: Checkout manifest repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check AOSP build host capacity
+      - name: Check GitHub-hosted VM capacity
         shell: bash
         run: |
           set -euo pipefail
-          MEM_KB="$(awk '/MemTotal/ {print $2}' /proc/meminfo)"
-          MEM_GB="$((MEM_KB / 1024 / 1024))"
-          DISK_GB="$(df -BG --output=avail "$HOME" | tail -1 | tr -dc '0-9')"
-          echo "RAM detectada: ${MEM_GB} GiB"
-          echo "Espaço livre em HOME: ${DISK_GB} GiB"
-          if [ "$MEM_GB" -lt 64 ] || [ "$DISK_GB" -lt 400 ]; then
-            echo "O runner precisa de pelo menos 64 GiB RAM e 400 GiB livres para compilar o AOSP Android 11." >&2
+          echo "Runner: $(uname -a)"
+          echo "RAM:"
+          free -h
+          echo "Armazenamento:"
+          df -h /
+          AVAILABLE_GB="$(df -BG --output=avail / | tail -1 | tr -dc '0-9')"
+          if [ "$AVAILABLE_GB" -lt 5 ]; then
+            echo "O runner ubuntu-24.04 precisa de pelo menos 5 GiB livres para baixar e empacotar a imagem." >&2
             exit 1
           fi
 
-      - name: Install packages and Repo launcher
+      - name: Install Android 11 pure ARM64 system image
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y git-core gnupg flex bison build-essential zip curl \
-            zlib1g-dev libc6-dev-i386 x11proto-core-dev libx11-dev lib32z1-dev \
-            libgl1-mesa-dev libxml2-utils xsltproc unzip fontconfig python3 rsync
-          mkdir -p "$HOME/bin"
-          curl --fail --location --retry 4 \
-            https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
-          chmod a+x "$HOME/bin/repo"
-          echo "$HOME/bin" >> "$GITHUB_PATH"
-
-      - name: Sync Android 11 source
-        shell: bash
-        run: |
-          set -euo pipefail
-          AOSP_DIR="$HOME/aosp/android11"
-          mkdir -p "$AOSP_DIR"
-          cd "$AOSP_DIR"
-          if [ ! -d .repo ]; then
-            repo init -u https://github.com/768ull/aosp-android.git -b android-11.0.0 --depth=1
-          else
-            repo init -u https://github.com/768ull/aosp-android.git -b android-11.0.0
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 4 -type f -name sdkmanager -print -quit)"
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "sdkmanager não foi encontrado no Android SDK pré-instalado do runner." >&2
+            exit 1
           fi
-          repo sync -j8 -f --force-sync --no-clone-bundle --no-tags
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
 
-      - name: Build AOSP Android 11 ARM64 emulator system
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          LICENSE_STATUS=${PIPESTATUS[1]}
+          set -o pipefail
+          if [ "$LICENSE_STATUS" -ne 0 ]; then
+            echo "Não foi possível aceitar as licenças do Android SDK." >&2
+            exit "$LICENSE_STATUS"
+          fi
+
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
+            "platform-tools" \
+            "system-images;android-30;default;arm64-v8a"
+
+          IMAGE_DIR="$SDK_ROOT/system-images/android-30/default/arm64-v8a"
+          if [ ! -d "$IMAGE_DIR" ]; then
+            echo "O SDK Manager não criou o diretório da imagem Android 11 ARM64: $IMAGE_DIR" >&2
+            exit 1
+          fi
+          echo "ANDROID11_IMAGE_DIR=$IMAGE_DIR" >> "$GITHUB_ENV"
+
+      - name: Validate Android version and ARM64 image files
         shell: bash
         run: |
           set -euo pipefail
-          AOSP_DIR="$HOME/aosp/android11"
-          cd "$AOSP_DIR"
-          source build/envsetup.sh
-          lunch aosp_arm64-userdebug
-          JOBS="$(nproc)"
-          if [ "$JOBS" -gt 16 ]; then JOBS=16; fi
-          echo "Compilando aosp_arm64-userdebug com $JOBS tarefas."
-          m -j"$JOBS"
+          IMAGE_DIR="$ANDROID11_IMAGE_DIR"
+          test -s "$IMAGE_DIR/system.img"
+          test -s "$IMAGE_DIR/build.prop"
 
-      - name: Package Android 11 ARM64 guest images
-        shell: bash
-        run: |
-          set -euo pipefail
-          AOSP_DIR="$HOME/aosp/android11"
-          PRODUCT="$AOSP_DIR/out/target/product/generic_arm64"
-          PACKAGE="$RUNNER_TEMP/android11-aosp-arm64-qemu"
-          mkdir -p "$PACKAGE"
+          grep -Eq '^ro.build.version.release=11$' "$IMAGE_DIR/build.prop"
+          grep -Eq '^ro.build.version.sdk=30$' "$IMAGE_DIR/build.prop"
+          grep -Eq '^ro.product.cpu.abilist64=arm64-v8a$|^ro.product.cpu.abi=arm64-v8a$' "$IMAGE_DIR/build.prop"
 
-          for required in system.img vendor.img ramdisk.img; do
-            if [ ! -s "$PRODUCT/$required" ]; then
-              echo "Imagem obrigatória não foi gerada: $PRODUCT/$required" >&2
-              find "$PRODUCT" -maxdepth 1 -type f -printf '%f\n' | sort | head -100 || true
-              exit 1
-            fi
-          done
-
-          KERNEL=""
-          for candidate in "$PRODUCT/kernel-ranchu" "$PRODUCT/kernel-qemu2" "$PRODUCT/kernel"; do
-            if [ -s "$candidate" ]; then KERNEL="$candidate"; break; fi
-          done
+          KERNEL="$(find "$IMAGE_DIR" -maxdepth 1 -type f \( -name 'kernel-ranchu' -o -name 'kernel-ranchu-64' -o -name 'kernel' \) -print -quit)"
           if [ -z "$KERNEL" ]; then
-            echo "Kernel ARM64 Ranchu/QEMU não foi encontrado na saída do AOSP." >&2
-            find "$PRODUCT" -maxdepth 2 -type f -iname '*kernel*' -print >&2 || true
+            echo "A imagem SDK não contém um kernel Ranchu/QEMU reconhecido." >&2
+            find "$IMAGE_DIR" -maxdepth 1 -type f -printf '%f\n' | sort >&2
             exit 1
           fi
-          cp "$KERNEL" "$PACKAGE/kernel-ranchu"
-          cp "$PRODUCT/ramdisk.img" "$PACKAGE/ramdisk.img"
+          echo "Imagem confirmada: Android 11 / API 30 / ARM64."
+          echo "Kernel encontrado: $(basename "$KERNEL")"
+          du -h "$IMAGE_DIR"/* 2>/dev/null | sort -h | tail -20
 
-          SIMG2IMG="$AOSP_DIR/out/host/linux-x86/bin/simg2img"
-          if [ ! -x "$SIMG2IMG" ]; then
-            SIMG2IMG="$(command -v simg2img || true)"
-          fi
-          if [ -z "$SIMG2IMG" ] || [ ! -x "$SIMG2IMG" ]; then
-            echo "simg2img não está disponível para converter partições Android sparse." >&2
-            exit 1
-          fi
+      - name: Package Android 11 ARM64 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          PACKAGE="$RUNNER_TEMP/android11-aosp-arm64-sdk-image"
+          mkdir -p "$PACKAGE/system-image"
+          cp -a "$ANDROID11_IMAGE_DIR/." "$PACKAGE/system-image/"
+          rm -rf "$HOME/.android/cache" 2>/dev/null || true
 
-          python3 - "$PRODUCT" "$PACKAGE" "$SIMG2IMG" <<'PY'
-          from pathlib import Path
-          import shutil
-          import struct
-          import subprocess
-          import sys
+          cat > "$PACKAGE/IMAGE-INFO.txt" <<'EOF'
+          Android 11 ARM64 AOSP/default SDK emulator system image.
+          SDK package: system-images;android-30;default;arm64-v8a
+          Android release: 11
+          API level: 30
+          Guest ABI: arm64-v8a
 
-          product = Path(sys.argv[1])
-          package = Path(sys.argv[2])
-          simg2img = sys.argv[3]
-          required = {"system.img", "vendor.img", "ramdisk.img"}
-          for src in sorted(product.glob("*.img")):
-              if src.name == "ramdisk.img":
-                  continue
-              if src.name not in required and src.stat().st_size == 0:
-                  continue
-              dst = package / (src.stem + ".raw")
-              with src.open("rb") as f:
-                  magic = f.read(4)
-              if len(magic) == 4 and struct.unpack("<I", magic)[0] == 0xED26FF3A:
-                  subprocess.run([simg2img, str(src), str(dst)], check=True)
-              else:
-                  shutil.copy2(src, dst)
-              if not dst.is_file() or dst.stat().st_size == 0:
-                  raise SystemExit(f"Partição convertida vazia: {dst}")
-          PY
+          This is a prebuilt SDK guest image downloaded by the standard GitHub-hosted
+          ubuntu-24.04 runner. It was not compiled from the full AOSP source tree.
 
-          test -s "$PACKAGE/kernel-ranchu"
-          test -s "$PACKAGE/ramdisk.img"
-          test -s "$PACKAGE/system.raw"
-          test -s "$PACKAGE/vendor.raw"
-
-          cat > "$PACKAGE/BUILD-INFO.txt" <<'EOF'
-          AOSP Android 11 ARM64 emulator guest image.
-          Product: aosp_arm64-userdebug
-          Product device: generic_arm64
-          Source manifest: 768ull/aosp-android, branch android-11.0.0
-          AOSP release tag: android-11.0.0_r8
-          Kernel: kernel-ranchu (renamed from the AOSP QEMU/Ranchu kernel output)
-          Partitions: raw images converted from Android sparse format when necessary.
-          
           IMPORTANT:
-          This is the guest image package, not an APK.
-          A QEMU boot profile and a successful boot test in the Android app are
-          still required before publishing an APK that claims to boot Android 11.
+          A successful download and package validation do not prove QEMU boot
+          compatibility. The app's QEMU machine profile, kernel command line,
+          partition devices, display and input still require a real boot test.
+          The image is not yet integrated into the APK.
           EOF
 
           cd "$PACKAGE"
-          find . -maxdepth 1 -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          find . -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
           cd "$RUNNER_TEMP"
-          zip -0 -r android11-aosp-arm64-qemu-guest.zip android11-aosp-arm64-qemu
-          test -s "$RUNNER_TEMP/android11-aosp-arm64-qemu-guest.zip"
+          zip -0 -r Android11-AOSP-ARM64-SDK-image.zip android11-aosp-arm64-sdk-image
+          test -s "$RUNNER_TEMP/Android11-AOSP-ARM64-SDK-image.zip"
+          ls -lh "$RUNNER_TEMP/Android11-AOSP-ARM64-SDK-image.zip"
 
-      - name: Upload Android 11 ARM64 guest image package
+      - name: Upload validated Android 11 ARM64 guest image
         uses: actions/upload-artifact@v4
         with:
-          name: android11-aosp-arm64-qemu-guest
-          path: ${{ runner.temp }}/android11-aosp-arm64-qemu-guest.zip
+          name: android11-aosp-arm64-sdk-image
+          path: ${{ runner.temp }}/Android11-AOSP-ARM64-SDK-image.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
