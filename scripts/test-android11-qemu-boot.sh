@@ -85,13 +85,19 @@ DEVICE_HELP="$OUT_DIR/qemu-devices.txt"
 has_ranchu_machine=0
 has_android_pipe=0
 has_goldfish_fb=0
+has_goldfish_battery=0
+has_goldfish_audio=0
 has_goldfish_events=0
+has_goldfish_sync=0
 grep -Eiq '(^|[[:space:]])ranchu([[:space:]]|$)' "$MACHINE_HELP" && has_ranchu_machine=1 || true
 grep -Eiq 'goldfish[_-]pipe|android[_-]pipe' "$DEVICE_HELP" && has_android_pipe=1 || true
 grep -Eiq 'goldfish[_-]fb' "$DEVICE_HELP" && has_goldfish_fb=1 || true
+grep -Eiq 'goldfish[_-]battery' "$DEVICE_HELP" && has_goldfish_battery=1 || true
+grep -Eiq 'goldfish[_-]audio' "$DEVICE_HELP" && has_goldfish_audio=1 || true
 grep -Eiq 'goldfish[_-]events' "$DEVICE_HELP" && has_goldfish_events=1 || true
+grep -Eiq 'goldfish[_-]sync' "$DEVICE_HELP" && has_goldfish_sync=1 || true
 
-if [[ "$has_ranchu_machine" -ne 1 || "$has_android_pipe" -ne 1 || "$has_goldfish_fb" -ne 1 || "$has_goldfish_events" -ne 1 ]]; then
+if [[ "$has_ranchu_machine" -ne 1 || "$has_android_pipe" -ne 1 || "$has_goldfish_fb" -ne 1 || "$has_goldfish_battery" -ne 1 || "$has_goldfish_audio" -ne 1 || "$has_goldfish_events" -ne 1 || "$has_goldfish_sync" -ne 1 ]]; then
   {
     echo "STATUS=blocked_missing_ranchu"
     echo "BOOTED=not-attempted"
@@ -102,7 +108,10 @@ if [[ "$has_ranchu_machine" -ne 1 || "$has_android_pipe" -ne 1 || "$has_goldfish
     echo "RANCHU_MACHINE=$has_ranchu_machine"
     echo "ANDROID_GOLDFISH_PIPE=$has_android_pipe"
     echo "GOLDFISH_FRAMEBUFFER=$has_goldfish_fb"
+    echo "GOLDFISH_BATTERY=$has_goldfish_battery"
+    echo "GOLDFISH_AUDIO=$has_goldfish_audio"
     echo "GOLDFISH_EVENTS=$has_goldfish_events"
+    echo "GOLDFISH_SYNC=$has_goldfish_sync"
     echo "BLOCKER=upstream_qemu_has_no_android_ranchu_device_models"
   } > "$OUT_DIR/RESULT.txt"
   echo "::notice title=Boot Android 11 não executado::QEMU 11.1.3 não anuncia a máquina Ranchu e os dispositivos Goldfish necessários. A tentativa anterior repetia falhas de HWC/sensors e reiniciava o Android; este diagnóstico agora registra o bloqueio antes de iniciar esse loop."
@@ -179,6 +188,14 @@ done
   echo "TCG=multi"
   echo "BOOT_TIMEOUT_SECONDS=$BOOT_TIMEOUT_SECONDS"
   echo "BOOTED=$BOOTED"
+  echo "STATUS=$([[ "$BOOTED" -eq 1 ]] && printf passed || printf boot_failed)"
+  echo "RANCHU_MACHINE=1"
+  echo "ANDROID_GOLDFISH_PIPE=1"
+  echo "GOLDFISH_FRAMEBUFFER=1"
+  echo "GOLDFISH_BATTERY=1"
+  echo "GOLDFISH_AUDIO=1"
+  echo "GOLDFISH_EVENTS=1"
+  echo "GOLDFISH_SYNC=1"
   echo "SERIAL_LOG=$BOOT_LOG"
 } > "$OUT_DIR/RESULT.txt"
 
