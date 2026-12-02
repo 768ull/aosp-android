@@ -7,9 +7,9 @@ ROOT = Path(__file__).resolve().parents[1]
 MASTER = ROOT / "overlays/android11/android11-app-icon-master.png"
 APP_MAIN = ROOT / "runtime/qubevm/qube-android-app/src/main"
 RES = APP_MAIN / "res"
-VIEWPORT = 256
-ART_CENTER = (128.0, 128.0)
-ART_RADIUS = 118.0
+VIEWPORT = 192
+ART_CENTER = (96.0, 96.0)
+ART_RADIUS = 88.5
 DENSITIES = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
 
 def circle_mask(size, center, radius):
