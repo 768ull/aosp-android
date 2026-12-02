@@ -7,11 +7,8 @@ on:
       - android-11.0.0
     paths:
       - ".github/workflows/test-android11-arm64-boot.yml"
-      - ".github/workflows/test-android11-qemu-boot.yml"
       - ".github/workflows/build-android11-guest.yml"
-      - "scripts/build-qemu-engine.sh"
       - "scripts/prepare-android11-vm.py"
-      - "scripts/test-android11-qemu-boot.sh"
       - "overlays/**"
 
 permissions:
