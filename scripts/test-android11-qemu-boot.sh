@@ -77,6 +77,41 @@ echo "QEMU: $QEMU_VERSION"
 echo "QEMU_IMG: $QEMU_IMG_VERSION"
 echo "Imagem: $IMAGE_DIR"
 echo "Disco de sistema: $SYSTEM_IMAGE ($SYSTEM_FORMAT)"
+MACHINE_HELP="$OUT_DIR/qemu-machines.txt"
+DEVICE_HELP="$OUT_DIR/qemu-devices.txt"
+"$QEMU_BIN" -machine help > "$MACHINE_HELP" 2>&1
+"$QEMU_BIN" -device help > "$DEVICE_HELP" 2>&1
+
+has_ranchu_machine=0
+has_android_pipe=0
+has_goldfish_fb=0
+has_goldfish_events=0
+grep -Eiq '(^|[[:space:]])ranchu([[:space:]]|$)' "$MACHINE_HELP" && has_ranchu_machine=1 || true
+grep -Eiq 'goldfish[_-]pipe|android[_-]pipe' "$DEVICE_HELP" && has_android_pipe=1 || true
+grep -Eiq 'goldfish[_-]fb' "$DEVICE_HELP" && has_goldfish_fb=1 || true
+grep -Eiq 'goldfish[_-]events' "$DEVICE_HELP" && has_goldfish_events=1 || true
+
+if [[ "$has_ranchu_machine" -ne 1 || "$has_android_pipe" -ne 1 || "$has_goldfish_fb" -ne 1 || "$has_goldfish_events" -ne 1 ]]; then
+  {
+    echo "STATUS=blocked_missing_ranchu"
+    echo "BOOTED=not-attempted"
+    echo "QEMU_VERSION=$QEMU_VERSION"
+    echo "ANDROID_RELEASE=11"
+    echo "ANDROID_API=30"
+    echo "GUEST_ABI=arm64-v8a"
+    echo "RANCHU_MACHINE=$has_ranchu_machine"
+    echo "ANDROID_GOLDFISH_PIPE=$has_android_pipe"
+    echo "GOLDFISH_FRAMEBUFFER=$has_goldfish_fb"
+    echo "GOLDFISH_EVENTS=$has_goldfish_events"
+    echo "BLOCKER=upstream_qemu_has_no_android_ranchu_device_models"
+  } > "$OUT_DIR/RESULT.txt"
+  echo "::notice title=Boot Android 11 não executado::QEMU 11.1.3 não anuncia a máquina Ranchu e os dispositivos Goldfish necessários. A tentativa anterior repetia falhas de HWC/sensors e reiniciava o Android; este diagnóstico agora registra o bloqueio antes de iniciar esse loop."
+  cat "$OUT_DIR/RESULT.txt"
+  exit 0
+fi
+
+echo "Compatibilidade Ranchu detectada; prosseguindo com a tentativa de boot."
+
 echo "Iniciando Android 11 ARM64 com QEMU 11.1.3 em TCG multithread, sem janela e com VirtIO GPU 2D."
 
 "$QEMU_BIN" \
