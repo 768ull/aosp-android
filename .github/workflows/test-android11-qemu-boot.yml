@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   qemu-boot:
-    name: QEMU 11.1.3 — boot Android 11 ARM64 com TCG
+    name: QEMU com ANGLE — boot Android 11 ARM64 com TCG
     runs-on: macos-latest
     timeout-minutes: 100
     steps:
@@ -127,6 +127,7 @@ jobs:
             milesbuckton/qemu-virgl/libangle \
             milesbuckton/qemu-virgl/libepoxy-angle \
             milesbuckton/qemu-virgl/virglrenderer \
+            milesbuckton/qemu-virgl/kosmickrisp \
             milesbuckton/qemu-virgl/qemu-virgl; do
             echo "Trusting required Homebrew formula: $formula"
             brew trust --formula "$formula"
