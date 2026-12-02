@@ -11,7 +11,7 @@ on:
       - "README-ANDROID11-VM.md"
 
 permissions:
-  contents: read
+  contents: write
 
 # Use a unique concurrency group so an old queued self-hosted job cannot block
 # this GitHub-hosted runner job.
@@ -187,3 +187,21 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
+
+      - name: Publish compressed Android 11 guest payload release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android11-guest-image-${{ github.run_number }}-${{ github.run_attempt }}
+          name: Android 11 ARM64 — imagem convidada compactada #${{ github.run_number }}
+          body: |
+            Imagem convidada Android 11 / API 30 / ARM64 para o aplicativo Android 11 VM.
+
+            Arquivo:
+            - Android11-AOSP-ARM64-QEMU-guest.zip — disco de sistema QCOW2 comprimido, kernel Ranchu, ramdisk, vendor, encryption key, template userdata e manifestos SHA-256.
+
+            Este pacote é separado do APK para evitar um instalador de vários gigabytes. O aplicativo verifica o SHA-256 e instala os arquivos no armazenamento privado na primeira execução. Após a instalação, o sistema convidado pode iniciar sem conexão.
+          files: |
+            ${{ runner.temp }}/Android11-AOSP-ARM64-QEMU-guest.zip
+          draft: false
+          prerelease: false
+          make_latest: false
