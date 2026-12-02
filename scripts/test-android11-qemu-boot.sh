@@ -55,17 +55,8 @@ CACHE_IMAGE="$IMAGE_DIR/cache.qcow2"
 
 VBMETA_ARGS=""
 if [[ -s "$IMAGE_DIR/VerifiedBootParams.textproto" ]]; then
-  read -r VBMETA_DIGEST VBMETA_SIZE < <(python3 - "$IMAGE_DIR/VerifiedBootParams.textproto" <<'PY'
-import pathlib
-import re
-import sys
-
-raw = pathlib.Path(sys.argv[1]).read_text(errors="replace")
-digest_match = re.search(r"""(?im)^\s*(?:vbmeta_)?digest\s*:\s*["']?([0-9a-f]{64})""", raw)
-size_match = re.search(r"""(?im)^\s*(?:vbmeta_)?size\s*:\s*["']?([0-9]+)""", raw)
-print((digest_match.group(1) if digest_match else ""), (size_match.group(1) if size_match else ""))
-PY
-  )
+  VBMETA_DIGEST="$(sed -nE 's/^[[:space:]]*(vbmeta_)?digest[[:space:]]*:[[:space:]]*"?([0-9a-f]{64})"?[[:space:]]*$/\2/p' "$IMAGE_DIR/VerifiedBootParams.textproto" | head -n 1)"
+  VBMETA_SIZE="$(sed -nE 's/^[[:space:]]*(vbmeta_)?size[[:space:]]*:[[:space:]]*"?([0-9]+)"?[[:space:]]*$/\2/p' "$IMAGE_DIR/VerifiedBootParams.textproto" | head -n 1)"
   if [[ "$VBMETA_DIGEST" =~ ^[0-9a-f]{64}$ && "$VBMETA_SIZE" =~ ^[0-9]+$ ]]; then
     VBMETA_ARGS="androidboot.vbmeta.digest=$VBMETA_DIGEST androidboot.vbmeta.hash_alg=sha256 androidboot.vbmeta.size=$VBMETA_SIZE"
   else
