@@ -12,7 +12,7 @@ on:
       - "README-ANDROID11-VM.md"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android11-vm-apk-${{ github.ref }}
@@ -235,7 +235,8 @@ jobs:
           "$ZIPALIGN" -c -v 4 "$APK"
           BADGING="$RUNNER_TEMP/android11-apk-badging.txt"
           "$AAPT" dump badging "$APK" | tee "$BADGING"
-          grep -Fq "package: name='org.aosp.android11vm' versionCode='2' versionName='0.1.1'" "$BADGING"
+          EXPECTED_VERSION_NAME="0.1.${GITHUB_RUN_NUMBER}"
+          grep -Fq "package: name='org.aosp.android11vm' versionCode='${GITHUB_RUN_NUMBER}' versionName='${EXPECTED_VERSION_NAME}'" "$BADGING"
           grep -Fq "sdkVersion:'30'" "$BADGING"
           grep -Fq "targetSdkVersion:'34'" "$BADGING"
           grep -Fq "native-code: 'arm64-v8a'" "$BADGING"
@@ -283,3 +284,29 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
+
+      - name: Prepare stable APK release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/android11-release-assets"
+          cp "$APK" "$RUNNER_TEMP/android11-release-assets/Android11-VM-arm64.apk"
+          cp "$IDSIG" "$RUNNER_TEMP/android11-release-assets/Android11-VM-arm64.apk.idsig"
+          test -s "$RUNNER_TEMP/android11-release-assets/Android11-VM-arm64.apk"
+          test -s "$RUNNER_TEMP/android11-release-assets/Android11-VM-arm64.apk.idsig"
+
+      - name: Publish version in GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android11-vm-build-${{ github.run_number }}-${{ github.run_attempt }}
+          name: Android 11 VM — versão 0.1.${{ github.run_number }} (Build #${{ github.run_number }})
+          body: |
+            APK Android nativo ARM64 com motor QEMU 11.1.3.
+
+            Esta versão contém o aplicativo hospedeiro e o motor QEMU. Ela ainda não inclui a imagem convidada Android 11 completa.
+          files: |
+            ${{ runner.temp }}/android11-release-assets/Android11-VM-arm64.apk
+            ${{ runner.temp }}/android11-release-assets/Android11-VM-arm64.apk.idsig
+          draft: false
+          prerelease: false
+          make_latest: true

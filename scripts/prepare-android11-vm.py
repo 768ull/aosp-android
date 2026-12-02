@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Prepare the pinned QubeVM Android project for this Android 11 VM build."""
 from pathlib import Path
+import os
 import re
 import sys
 
@@ -93,8 +94,12 @@ lib_gradle = replace_once(lib_gradle, "        targetSdk = 37", "        targetS
 lib_gradle_file.write_text(lib_gradle, encoding="utf-8")
 
 manifest = manifest_file.read_text(encoding="utf-8")
-manifest = replace_once(manifest, 'android:versionCode="70106"', 'android:versionCode="2"', "versionCode")
-manifest = replace_once(manifest, 'android:versionName="7.1.6"', 'android:versionName="0.1.1"', "versionName")
+build_number = os.environ.get("GITHUB_RUN_NUMBER", "3")
+if not build_number.isdigit() or int(build_number) < 3:
+    raise SystemExit("GITHUB_RUN_NUMBER inválido para gerar uma versão atualizável.")
+app_version_name = f"0.1.{build_number}"
+manifest = replace_once(manifest, 'android:versionCode="70106"', f'android:versionCode="{build_number}"', "versionCode")
+manifest = replace_once(manifest, 'android:versionName="7.1.6"', f'android:versionName="{app_version_name}"', "versionName")
 manifest = replace_once(
     manifest,
     '<application android:label="@string/app_name">',
