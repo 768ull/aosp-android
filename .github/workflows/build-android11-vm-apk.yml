@@ -162,11 +162,12 @@ jobs:
           # Re-sign the Gradle output with all schemes forced on. apksigner
           # replaces the previous signatures and recreates the V4 .idsig file.
           rm -f "${APK}.idsig"
-          "$APKSIGNER" sign \
+          "$APKSIGNER" sign --verbose \
             --ks "$ANDROID_KEYSTORE_FILE" \
             --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
             --key-pass env:ANDROID_KEY_PASSWORD \
+            --min-sdk-version 1 \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
@@ -174,6 +175,55 @@ jobs:
             "$APK"
           test -s "$APK"
           test -s "${APK}.idsig"
+
+          echo "Conteúdo de assinatura JAR dentro do APK:"
+          unzip -Z1 "$APK" | grep -Ei '^META-INF/.*\\.(SF|RSA|DSA|EC)
+      - name: Verify APK signatures V1, V2, V3 and V4
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUTPUT_DIR="runtime/qubevm/qube-android-app/build/outputs/apk/release"
+          APK="$(find "$OUTPUT_DIR" -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$APK"
+          test -s "$APK"
+          IDSIG="${APK}.idsig"
+          test -s "$IDSIG" || {
+            echo "Assinatura V4 ausente: arquivo .apk.idsig não foi gerado." >&2
+            exit 1
+          }
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          APKSIGNER="$SDK_ROOT/build-tools/36.0.0/apksigner"
+          test -x "$APKSIGNER"
+
+          REPORT="$RUNNER_TEMP/android11-apk-signature-report.txt"
+          "$APKSIGNER" verify --verbose --print-certs \
+            --min-sdk-version 1 \
+            --v4-signature-file "$IDSIG" "$APK" | tee "$REPORT"
+
+          grep -Fq "Verified using v1 scheme (JAR signing): true" "$REPORT"
+          grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" "$REPORT"
+          grep -Fq "Verified using v3 scheme (APK Signature Scheme v3): true" "$REPORT"
+          grep -Fq "Verified using v4 scheme (APK Signature Scheme v4): true" "$REPORT"
+          grep -Fq "Signer #1 certificate SHA-256 digest: 00489f27fff534fea6681c36edf684e3eed97531c92ea562bea4fa727c6d46aa" "$REPORT"
+
+          echo "APK=$APK" >> "$GITHUB_ENV"
+          echo "IDSIG=$IDSIG" >> "$GITHUB_ENV"
+
+      - name: Upload signed APK and V4 signature file
+        uses: actions/upload-artifact@v4
+        with:
+          name: android11-vm-apk-arm64
+          path: |
+            runtime/qubevm/qube-android-app/build/outputs/apk/release/*.apk
+            runtime/qubevm/qube-android-app/build/outputs/apk/release/*.idsig
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+ || {
+            echo "ERRO: apksigner não criou os arquivos de assinatura V1 em META-INF." >&2
+            exit 1
+          }
 
       - name: Verify APK signatures V1, V2, V3 and V4
         shell: bash
