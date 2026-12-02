@@ -66,7 +66,7 @@ fi
 
 BOOT_LOG="$OUT_DIR/android11-qemu-serial.log"
 HOST_LOG="$OUT_DIR/android11-qemu-host.log"
-APPEND="8250.nr_uarts=1 no_timer_check keep_bootcon earlyprintk=ttyAMA0 console=ttyAMA0,115200 androidboot.console=ttyAMA0 mac80211_hwsim.channels=2 loop.max_part=7 printk.devkmsg=on android.bootanim=0 androidboot.boot_devices=a003600.virtio_mmio androidboot.hardware=ranchu androidboot.hardware.vulkan=ranchu androidboot.serialno=AOSP11QEMU qemu=1 qemu.avd_name=android11-native-qemu qemu.camera_hq_edge_processing=0 qemu.camera_protocol_ver=1 qemu.dalvik.vm.heapsize=512m qemu.encrypt=1 qemu.gles=0 qemu.opengles.version=0 qemu.settings.system.screen_off_timeout=2147483647 qemu.skin=1080x1920 qemu.uirenderer=skiagl qemu.vsync=60 qemu.wifi=1"
+APPEND="8250.nr_uarts=1 no_timer_check keep_bootcon earlyprintk=ttyAMA0 console=ttyAMA0,115200 androidboot.console=ttyAMA0 androidboot.logcat=*:V mac80211_hwsim.channels=2 loop.max_part=7 printk.devkmsg=on android.bootanim=0 androidboot.boot_devices=a003600.virtio_mmio androidboot.hardware=ranchu androidboot.hardware.vulkan=ranchu androidboot.serialno=AOSP11QEMU qemu=1 qemu.avd_name=android11-native-qemu qemu.camera_hq_edge_processing=0 qemu.camera_protocol_ver=1 qemu.dalvik.vm.heapsize=512m qemu.encrypt=1 qemu.gles=0 qemu.opengles.version=0 qemu.settings.system.screen_off_timeout=2147483647 qemu.skin=1080x1920 qemu.uirenderer=skiagl qemu.vsync=60 qemu.wifi=1"
 if [[ -n "$VBMETA_ARGS" ]]; then
   APPEND="$APPEND $VBMETA_ARGS"
 fi
@@ -206,7 +206,8 @@ fi
   echo "STATUS=$([[ "$BOOTED" -eq 1 ]] && printf passed || printf boot_failed)"
   echo "FAILURE_REASON=$FAILURE_REASON"
   echo "ANDROIDBOOT_CONSOLE=ttyAMA0"
-  echo "LOGCAT_BRIDGE=goldfish-logcat -Q (console redirect enabled)"
+  echo "ANDROIDBOOT_LOGCAT_FILTER=*:V"
+  echo "LOGCAT_BRIDGE=goldfish-logcat -Q (console redirect + forced verbose filter)"
   echo "RANCHU_MACHINE=1"
   echo "ANDROID_GOLDFISH_PIPE=1"
   echo "GOLDFISH_FRAMEBUFFER=1"
