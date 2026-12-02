@@ -3,6 +3,7 @@
 from pathlib import Path
 import os
 import re
+import shutil
 import sys
 
 root = Path(__file__).resolve().parents[1]
@@ -15,6 +16,11 @@ strings_file = lib / "src/main/res/values/strings.xml"
 activity_file = app / "src/main/java/com/qubevm/main/QubeEmuActivity.java"
 application_file = lib / "src/main/java/com/max2idea/android/qube/main/QubeApplication.java"
 root_gradle_file = root / "runtime/qubevm/build.gradle"
+executor_file = lib / "src/main/java/com/max2idea/android/qube/jni/VMExecutor.java"
+installer_source = root / "overlays/android11/Android11GuestInstaller.java"
+profile_source = root / "overlays/android11/Android11GuestProfile.java"
+installer_target = lib / "src/main/java/com/max2idea/android/qube/main/Android11GuestInstaller.java"
+profile_target = lib / "src/main/java/com/max2idea/android/qube/machine/Android11GuestProfile.java"
 
 def replace_once(text: str, old: str, new: str, label: str) -> str:
     count = text.count(old)
@@ -22,7 +28,7 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
         raise SystemExit(f"Esperava encontrar {label} exatamente uma vez; encontrei {count}.")
     return text.replace(old, new, 1)
 
-if not all(path.is_file() for path in (gradle_file, lib_gradle_file, manifest_file, strings_file, activity_file, application_file, root_gradle_file)):
+if not all(path.is_file() for path in (gradle_file, lib_gradle_file, manifest_file, strings_file, activity_file, application_file, root_gradle_file, executor_file, installer_source, profile_source)):
     raise SystemExit("Submódulo QubeVM não foi inicializado corretamente.")
 
 # Add Google's documented Maven Central mirror as a fallback for transient
@@ -106,6 +112,12 @@ manifest = replace_once(
     '<application android:label="@string/app_name" android:extractNativeLibs="true">',
     "extração compatível das bibliotecas nativas",
 )
+if "android.permission.INTERNET" not in manifest:
+    manifest = manifest.replace(
+        '<application ',
+        '<uses-permission android:name="android.permission.INTERNET" />\\n\\n    <application ',
+        1,
+    )
 manifest_file.write_text(manifest, encoding="utf-8")
 
 strings = strings_file.read_text(encoding="utf-8")
@@ -133,6 +145,39 @@ activity = replace_once(
 )
 activity_file.write_text(activity, encoding="utf-8")
 
+
+# Copy the Android 11 first-run installer and machine profile into the pinned submodule.
+installer_target.parent.mkdir(parents=True, exist_ok=True)
+profile_target.parent.mkdir(parents=True, exist_ok=True)
+shutil.copyfile(installer_source, installer_target)
+shutil.copyfile(profile_source, profile_target)
+
+# Android SDK guest storage is attached through virtio-mmio block devices.
+executor = executor_file.read_text(encoding="utf-8")
+drive_marker = '            String cache = QubeSettingsManager.getDiskCache(QubeApplication.getInstance());\\n'
+drive_patch = '''            String cache = QubeSettingsManager.getDiskCache(QubeApplication.getInstance());
+            if ("virtio-blk-device".equals(hdInterface) || "virtio-blk-device-ro".equals(hdInterface)) {
+                String driveId = "hd" + index;
+                String imageFormat = imagePath.toLowerCase(java.util.Locale.US).endsWith(".qcow2")
+                        ? "qcow2" : "raw";
+                String driveParams = "if=none,index=" + index + ",id=" + driveId
+                        + ",media=disk,format=" + imageFormat + ",file=" + qemuOpt(imagePath);
+                if ("virtio-blk-device-ro".equals(hdInterface)) {
+                    driveParams += ",readonly=on";
+                }
+                if (cache != null && !cache.equals("default")) {
+                    driveParams += ",cache=" + cache;
+                }
+                paramsList.add("-drive");
+                paramsList.add(driveParams);
+                paramsList.add("-device");
+                paramsList.add("virtio-blk-device,drive=" + driveId);
+                return;
+            }
+'''
+executor = replace_once(executor, drive_marker, drive_patch, "integração de disco virtio-mmio")
+executor_file.write_text(executor, encoding="utf-8")
+
 # QubeVM upstream enabled KVM merely because the host ABI was ARM64. Check actual access
 # to /dev/kvm so stock Android correctly falls back to TCG instead of failing at VM startup.
 application = application_file.read_text(encoding="utf-8")
@@ -146,4 +191,4 @@ application = replace_once(
 )
 application_file.write_text(application, encoding="utf-8")
 
-print("QubeVM preparado: Android 11 VM ARM64, verificação de /dev/kvm e assinatura V1/V2/V3/V4.")
+print("QubeVM preparado: instalador Android 11, perfil ARM64 virtio-mmio, TCG e assinatura V1/V2/V3/V4.")
