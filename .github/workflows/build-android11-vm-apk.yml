@@ -1,5 +1,7 @@
 name: Build Android 11 VM APK (QEMU engine)
 
+# The launcher icon is regenerated from the original Android 11 easter-egg artwork during every APK build.
+
 on:
   workflow_dispatch:
   push:
