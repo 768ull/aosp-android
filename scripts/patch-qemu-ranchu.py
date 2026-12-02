@@ -128,7 +128,7 @@ static const RanchuGoldfishNode goldfish_nodes[] = {
     },
 };
 
-static uint32_t ranchu_goldfish_read(void *opaque, hwaddr offset)
+static uint64_t ranchu_goldfish_read(void *opaque, hwaddr offset)
 {
     RanchuGoldfishStubState *s = opaque;
     const char *name = object_get_typename(OBJECT(s));
@@ -262,7 +262,7 @@ type_init(ranchu_goldfish_register_types);
 
 bool ranchu_machine_enabled(const MachineState *machine)
 {
-    return object_dynamic_cast(OBJECT(machine), TYPE_RANCHU_MACHINE) != NULL;
+    return object_dynamic_cast((Object *)machine, TYPE_RANCHU_MACHINE) != NULL;
 }
 
 void ranchu_fdt_setup(void *fdt)
@@ -302,8 +302,18 @@ void ranchu_create_devices(VirtMachineState *vms)
         const RanchuGoldfishNode *node = &goldfish_nodes[i];
         qemu_irq irq = vms->gic
             ? qdev_get_gpio_in(vms->gic, node->irq) : NULL;
+        g_autofree char *path = g_strdup_printf("/%s@%" PRIx64,
+                                                node->node_name, node->base);
+        void *fdt = MACHINE(vms)->fdt;
 
         sysbus_create_simple(node->qdev_type, node->base, irq);
+        qemu_fdt_add_subnode(fdt, path);
+        qemu_fdt_setprop(fdt, path, "compatible", node->compatible,
+                         node->compatible_size);
+        qemu_fdt_setprop_sized_cells(fdt, path, "reg",
+                                     2, node->base, 2, node->size);
+        qemu_fdt_setprop_cells(fdt, path, "interrupts",
+                               0, node->irq, 4); /* SPI, level-high */
     }
 }
 '''
