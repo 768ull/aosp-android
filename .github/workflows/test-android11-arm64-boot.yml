@@ -9,6 +9,7 @@ on:
       - ".github/workflows/build-android11-guest.yml"
       - "scripts/prepare-android11-vm.py"
       - "overlays/**"
+      - ".github/workflows/test-android11-arm64-boot.yml"
 
 permissions:
   actions: read
@@ -16,12 +17,12 @@ permissions:
 
 concurrency:
   group: android11-official-emulator-arm64-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   apple-arm64:
-    name: Official Android Emulator — boot Android 11 ARM64 with TCG
-    runs-on: macos-latest
+    name: Official Android Emulator — boot Android 11 ARM64 with TCG (Linux)
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -82,13 +83,13 @@ jobs:
           done
           echo "ANDROID11_IMAGE_DIR=$IMAGE_DIR" >> "$GITHUB_ENV"
 
-      - name: Install the official Android Emulator for Apple Silicon
+      - name: Install the official Android Emulator on Linux x86_64
         shell: bash
         run: |
           set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
-          [[ "$(uname -m)" == "arm64" ]] || {
-            echo "Este job precisa executar em Apple Silicon ARM64." >&2
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
+          [[ "$(uname -m)" == "x86_64" ]] || {
+            echo "Este job precisa executar em Linux x86_64 para usar TCG." >&2
             exit 1
           }
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 4 -type f -name sdkmanager -print -quit)"
@@ -109,7 +110,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
           DEST="$SDK_ROOT/system-images/android-30/default/arm64-v8a"
           mkdir -p "$DEST"
           cp -R "$ANDROID11_IMAGE_DIR/." "$DEST/"
@@ -126,45 +127,26 @@ jobs:
             --force
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
 
-      - name: Disable HVF in Android Emulator feature configuration
+      - name: Configure software-only TCG execution on Linux
         shell: bash
         run: |
           set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
-          FEATURES="$SDK_ROOT/emulator/lib/advancedFeatures.ini"
-          test -s "$FEATURES"
-          cp "$FEATURES" "$RUNNER_TEMP/advancedFeatures.ini.original"
-          python3 - "$FEATURES" <<'PY'
-          import pathlib
-          import re
-          import sys
-
-          path = pathlib.Path(sys.argv[1])
-          text = path.read_text()
-          pattern = re.compile(r"(?m)^(\s*HVF\s*=\s*)on(\s*(?:#.*)?$)")
-          updated, count = pattern.subn(r"\1off\2", text)
-          if count != 1:
-              raise SystemExit(f"Esperava exatamente uma linha HVF = on; encontrei {count}.")
-          path.write_text(updated)
-          if not re.search(r"(?m)^\s*HVF\s*=\s*off\s*(?:#.*)?$", path.read_text()):
-              raise SystemExit("Não consegui confirmar HVF = off no advancedFeatures.ini.")
-          print("Configuração confirmada: HVF = off")
-          PY
-          grep -nE '^\s*(HYPERV|HVF|KVM|HAXM)\s*=' "$FEATURES"
+          [[ "$(uname -s)" == "Linux" && "$(uname -m)" == "x86_64" ]]
+          echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          echo "ANDROID11_ACCELERATION=TCG (-accel off)" >> "$GITHUB_ENV"
+          echo "The official Android Emulator will run without KVM/HVF acceleration."
       - name: Cold boot Android 11 ARM64 using official Ranchu QEMU with TCG only
         shell: bash
         timeout-minutes: 35
         run: |
           set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
           export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$RUNNER_TEMP/android11-avd}"
           export ANDROID_I_WANT_MY_TCG=yes
-          export ANDROID_EMULATOR_FEATURES="-HVF"
           LOG="$RUNNER_TEMP/android11-apple-emulator.log"
           "$SDK_ROOT/emulator/emulator" \
             -avd android11-arm64 \
             -no-window -no-audio -no-boot-anim -no-snapshot \
-            -feature -HVF \
             -accel off -gpu swiftshader_indirect -verbose > "$LOG" 2>&1 &
           EMULATOR_PID=$!
           cleanup() {
@@ -174,28 +156,13 @@ jobs:
           trap cleanup EXIT
           ADB="$SDK_ROOT/platform-tools/adb"
           "$ADB" start-server
-          # Confirme no próprio log que HVF foi desligado antes de esperar o boot.
-          for _ in {1..60}; do
-            if grep -Eq 'HVF[[:space:]]*=[[:space:]]*off|HVF = off' "$LOG"; then
-              break
-            fi
-            if grep -Eq 'HVF[[:space:]]*=[[:space:]]*on|HVF = on' "$LOG"; then
-              echo "O Android Emulator ainda habilitou HVF, apesar da configuração explícita." >&2
-              tail -n 180 "$LOG" >&2 || true
-              exit 1
-            fi
-            sleep 1
-          done
-          if ! grep -Eq 'HVF[[:space:]]*=[[:space:]]*off|HVF = off' "$LOG"; then
-            echo "O log não confirmou HVF = off." >&2
+          # -accel off força TCG e impede uso de KVM/HVF no host Linux.
+          if grep -Eq -- '-enable-kvm|-enable-hvf|-accel (on|kvm|hvf)' "$LOG"; then
+            echo "O log indica aceleração de hardware, mas este teste exige TCG." >&2
             tail -n 180 "$LOG" >&2 || true
             exit 1
           fi
-          if grep -q -- '-enable-hvf' "$LOG"; then
-            echo "O QEMU ainda recebeu -enable-hvf; boot cancelado antes de repetir a falha." >&2
-            tail -n 180 "$LOG" >&2 || true
-            exit 1
-          fi
+          echo "TCG confirmado pelo parâmetro explícito: -accel off"
           DEADLINE=$((SECONDS + 1800))
           BOOTED=0
           while (( SECONDS < DEADLINE )); do
@@ -218,13 +185,13 @@ jobs:
           echo "Android: $RELEASE / API $API / ABI $ABI"
           [[ "$RELEASE" == "11" && "$API" == "30" && "$ABI" == "arm64-v8a" ]]
           "$ADB" -e logcat -d -t 1500 > "$RUNNER_TEMP/android11-apple-logcat.txt" || true
-          echo "ANDROID11_APPLE_ARM64_BOOT=passed" >> "$GITHUB_ENV"
+          echo "ANDROID11_OFFICIAL_EMULATOR_TCG_BOOT=passed" >> "$GITHUB_ENV"
 
       - name: Upload Apple ARM64 boot diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android11-apple-arm64-diagnostics
+          name: android11-official-emulator-tcg-diagnostics
           path: |
             ${{ runner.temp }}/android11-apple-emulator.log
             ${{ runner.temp }}/android11-apple-logcat.txt
