@@ -1,5 +1,7 @@
 name: Build Android 11 VM APK (QEMU engine)
 
+# Launcher icon resources are generated from the Android 11 artwork in overlays/android11.
+
 # The launcher icon is regenerated from the original Android 11 easter-egg artwork during every APK build.
 
 on:
