@@ -12,7 +12,7 @@ Este repositório disponibiliza uma ação separada para baixar os instaladores 
 
 ## Arquivos publicados
 
-- **Windows 64-bit:** instalador EXE standalone/offline completo do Chrome Stable (ChromeStandaloneSetup64.exe), publicado diretamente pelo Google.
+- **Windows 64-bit:** instalador EXE standalone/offline completo do Chrome Stable (ChromeStandaloneSetup64.exe), obtido pelo endpoint oficial de instalação do Google, publicado diretamente pelo Google.
 - **Linux Debian/Ubuntu 64-bit:** pacote DEB oficial.
 - **Linux Fedora/openSUSE 64-bit:** pacote RPM oficial.
 - **SHA256SUMS.txt:** hashes SHA-256 dos arquivos publicados.
@@ -30,5 +30,5 @@ Os instaladores são publicados como ativos de uma **GitHub Release**, separados
 
 Os instaladores Linux incluídos nesta ação são para arquitetura x86-64 (AMD64). Para Linux ARM64, use a opção ARM64 na página oficial de download do Chrome até que o workflow seja ampliado para essa arquitetura.
 
-Página oficial: https://www.google.com/chrome/
+Página oficial: https://www.google.com/chrome/\nDownload offline oficial: https://dl.google.com/chrome/install/ChromeStandaloneSetup64.exe
 Ajuda oficial de instalação: https://support.google.com/chrome/answer/95346
