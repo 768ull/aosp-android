@@ -109,7 +109,7 @@ manifest = replace_once(manifest, 'android:versionName="7.1.6"', f'android:versi
 manifest = replace_once(
     manifest,
     '<application android:label="@string/app_name">',
-    '<application android:label="@string/app_name" android:extractNativeLibs="true">',
+    '<application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:extractNativeLibs="true">',
     "extração compatível das bibliotecas nativas",
 )
 if "android.permission.INTERNET" not in manifest:
