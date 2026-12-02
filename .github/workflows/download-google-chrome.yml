@@ -122,11 +122,13 @@ jobs:
           test "$(stat -c '%s' "$DEB")" -gt 50000000
           test "$(stat -c '%s' "$RPM")" -gt 50000000
 
-          mapfile -t DEB_INFO < <(dpkg-deb -f "$DEB" Package Version Architecture)
-          [[ "${DEB_INFO[0]}" == "google-chrome-stable" ]]
-          [[ "${DEB_INFO[2]}" == "amd64" ]]
+          DEB_NAME="$(dpkg-deb --field "$DEB" Package)"
+          DEB_VERSION="$(dpkg-deb --field "$DEB" Version)"
+          DEB_ARCH="$(dpkg-deb --field "$DEB" Architecture)"
+          [[ "$DEB_NAME" == "google-chrome-stable" ]]
+          [[ "$DEB_ARCH" == "amd64" ]]
 
-          RPM_INFO="$(rpm -qp --qf '%{NAME}|%{VERSION}-%{RELEASE}|%{ARCH}' "$RPM")"
+          RPM_INFO="$(rpm -qp --queryformat '%{NAME}|%{VERSION}-%{RELEASE}|%{ARCH}' "$RPM")"
           IFS='|' read -r RPM_NAME RPM_VERSION RPM_ARCH <<< "$RPM_INFO"
           [[ "$RPM_NAME" == "google-chrome-stable" ]]
           [[ "$RPM_ARCH" == "x86_64" ]]
@@ -137,7 +139,7 @@ jobs:
             echo "Product: Google Chrome Stable"
             echo "OS: Linux"
             echo "Architecture: x86_64"
-            echo "DEB package: ${DEB_INFO[0]} ${DEB_INFO[1]} (${DEB_INFO[2]})"
+            echo "DEB package: $DEB_NAME $DEB_VERSION ($DEB_ARCH)"
             echo "DEB source: $DEB_URL"
             echo "DEB SHA256: $DEB_HASH"
             echo "RPM package: $RPM_NAME $RPM_VERSION ($RPM_ARCH)"
