@@ -19,7 +19,7 @@ concurrency:
 jobs:
   boot:
     name: Boot Android 11 ARM64 on Apple Silicon
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -175,7 +175,7 @@ jobs:
 
           ADB="$SDK_ROOT/platform-tools/adb"
           "$ADB" start-server
-          DEADLINE=$((SECONDS + 5700))
+          DEADLINE=$((SECONDS + 1800))
           BOOTED=0
           while (( SECONDS < DEADLINE )); do
             if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
@@ -187,7 +187,7 @@ jobs:
               BOOTED=1
               break
             fi
-            sleep 10
+            sleep 5
           done
 
           if [[ "$BOOTED" -ne 1 ]]; then
