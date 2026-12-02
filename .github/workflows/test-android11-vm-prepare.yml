@@ -30,9 +30,15 @@ jobs:
       - name: Validate Python syntax
         run: python -m py_compile scripts/prepare-android11-vm.py
       - name: Apply Android 11 app and machine preparation
-        env:
-          GITHUB_RUN_NUMBER: "3"
-        run: python scripts/prepare-android11-vm.py
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          import runpy
+          # GITHUB_RUN_NUMBER is runner-managed; set the test value inside Python.
+          os.environ['GITHUB_RUN_NUMBER'] = '3'
+          runpy.run_path('scripts/prepare-android11-vm.py', run_name='__main__')
+          PY
       - name: Verify ARM64 selection, KVM fallback and virtio-mmio disk mapping
         shell: bash
         run: |
