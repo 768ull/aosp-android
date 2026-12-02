@@ -10,6 +10,7 @@ on:
       - ".gitmodules"
       - "scripts/build-qemu-engine.sh"
       - "scripts/prepare-android11-vm.py"
+      - "overlays/**"
       - "README-ANDROID11-VM.md"
 
 permissions:
