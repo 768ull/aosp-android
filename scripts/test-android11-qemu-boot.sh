@@ -75,7 +75,7 @@ fi
 
 BOOT_LOG="$OUT_DIR/android11-qemu-serial.log"
 HOST_LOG="$OUT_DIR/android11-qemu-host.log"
-APPEND="8250.nr_uarts=1 no_timer_check keep_bootcon earlyprintk=ttyAMA0 console=ttyAMA0,115200 mac80211_hwsim.channels=2 loop.max_part=7 printk.devkmsg=on android.bootanim=0 android.qemud=1 androidboot.boot_devices=a003600.virtio_mmio androidboot.hardware=ranchu androidboot.hardware.vulkan=ranchu androidboot.serialno=AOSP11QEMU qemu=1 qemu.avd_name=android11-native-qemu qemu.camera_hq_edge_processing=0 qemu.camera_protocol_ver=1 qemu.dalvik.vm.heapsize=512m qemu.encrypt=1 qemu.gles=1 qemu.gltransport=pipe qemu.gltransport.drawFlushInterval=800 qemu.opengles.version=196609 qemu.settings.system.screen_off_timeout=2147483647 qemu.skin=1080x1920 qemu.uirenderer=skiagl qemu.vsync=60 qemu.wifi=1"
+APPEND="8250.nr_uarts=1 no_timer_check keep_bootcon earlyprintk=ttyAMA0 console=ttyAMA0,115200 mac80211_hwsim.channels=2 loop.max_part=7 printk.devkmsg=on android.bootanim=0 android.qemud=1 androidboot.boot_devices=a003600.virtio_mmio androidboot.hardware=ranchu androidboot.hardware.vulkan=ranchu androidboot.serialno=AOSP11QEMU qemu=1 qemu.avd_name=android11-native-qemu qemu.camera_hq_edge_processing=0 qemu.camera_protocol_ver=1 qemu.dalvik.vm.heapsize=512m qemu.encrypt=1 qemu.gles=0 qemu.opengles.version=0 qemu.settings.system.screen_off_timeout=2147483647 qemu.skin=1080x1920 qemu.uirenderer=skiagl qemu.vsync=60 qemu.wifi=1"
 if [[ -n "$VBMETA_ARGS" ]]; then
   APPEND="$APPEND $VBMETA_ARGS"
 fi
@@ -86,7 +86,7 @@ echo "QEMU: $QEMU_VERSION"
 echo "QEMU_IMG: $QEMU_IMG_VERSION"
 echo "Imagem: $IMAGE_DIR"
 echo "Disco de sistema: $SYSTEM_IMAGE ($SYSTEM_FORMAT)"
-echo "Iniciando Android 11 ARM64 com QEMU 11.1.3 em TCG multithread."
+echo "Iniciando Android 11 ARM64 com QEMU 11.1.3 em TCG multithread, sem janela e com VirtIO GPU 2D."
 
 "$QEMU_BIN" \
   -name android11-native-qemu \
@@ -109,13 +109,12 @@ echo "Iniciando Android 11 ARM64 com QEMU 11.1.3 em TCG multithread."
   -drive "if=none,index=4,id=system,file=$SYSTEM_IMAGE,format=$SYSTEM_FORMAT,readonly=on" \
   -device virtio-blk-device,drive=system \
   -device virtio-rng-device \
-  -device virtio-gpu-gl-device \
+  -device virtio-gpu-device \
   -device virtio-keyboard-device \
   -device virtio-tablet-device \
   -netdev user,id=mynet \
   -device virtio-net-device,netdev=mynet \
-  -show-cursor \
-  -display cocoa,gl=es \
+  -display none \
   -serial "file:$BOOT_LOG" \
   -monitor none \
   -no-reboot \
