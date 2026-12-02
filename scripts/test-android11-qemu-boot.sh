@@ -66,7 +66,9 @@ fi
 
 BOOT_LOG="$OUT_DIR/android11-qemu-serial.log"
 HOST_LOG="$OUT_DIR/android11-qemu-host.log"
-APPEND="8250.nr_uarts=1 no_timer_check keep_bootcon earlyprintk=ttyAMA0 console=ttyAMA0,115200 androidboot.console=ttyAMA0 androidboot.logcat=*:V mac80211_hwsim.channels=2 loop.max_part=7 printk.devkmsg=on android.bootanim=0 androidboot.boot_devices=a003600.virtio_mmio androidboot.hardware=ranchu androidboot.hardware.vulkan=ranchu androidboot.serialno=AOSP11QEMU qemu=1 qemu.avd_name=android11-native-qemu qemu.camera_hq_edge_processing=0 qemu.camera_protocol_ver=1 qemu.dalvik.vm.heapsize=512m qemu.encrypt=1 qemu.gles=0 qemu.opengles.version=0 qemu.settings.system.screen_off_timeout=2147483647 qemu.skin=1080x1920 qemu.uirenderer=skiagl qemu.vsync=60 qemu.wifi=1"
+# Diagnostic-only: permissive SELinux allows goldfish-logcat to open PL011 ttyAMA0 so we can capture native HAL abort messages.
+# This flag is used only by this CI boot-audit script, never by the production APK or guest image.
+APPEND="androidboot.selinux=permissive 8250.nr_uarts=1 no_timer_check keep_bootcon earlyprintk=ttyAMA0 console=ttyAMA0,115200 androidboot.console=ttyAMA0 androidboot.logcat=*:V mac80211_hwsim.channels=2 loop.max_part=7 printk.devkmsg=on android.bootanim=0 androidboot.boot_devices=a003600.virtio_mmio androidboot.hardware=ranchu androidboot.hardware.vulkan=ranchu androidboot.serialno=AOSP11QEMU qemu=1 qemu.avd_name=android11-native-qemu qemu.camera_hq_edge_processing=0 qemu.camera_protocol_ver=1 qemu.dalvik.vm.heapsize=512m qemu.encrypt=1 qemu.gles=0 qemu.opengles.version=0 qemu.settings.system.screen_off_timeout=2147483647 qemu.skin=1080x1920 qemu.uirenderer=skiagl qemu.vsync=60 qemu.wifi=1"
 if [[ -n "$VBMETA_ARGS" ]]; then
   APPEND="$APPEND $VBMETA_ARGS"
 fi
@@ -122,6 +124,11 @@ fi
 echo "Compatibilidade Ranchu detectada; prosseguindo com a tentativa de boot."
 
 echo "Iniciando Android 11 ARM64 em Ranchu com QEMU 11.1.3 e TCG multithread."
+echo "Modo SELinux permissivo habilitado apenas para capturar o logcat de diagnóstico."
+
+# Create an empty log before QEMU starts; this avoids a grep race on the first polling iteration.
+: > "$BOOT_LOG"
+: > "$HOST_LOG"
 
 "$QEMU_BIN" \
   -name android11-native-qemu \
@@ -216,6 +223,7 @@ fi
   echo "ANDROIDBOOT_KERNEL_CONSOLE=ttyAMA0"
   echo "ANDROIDBOOT_LOGCAT_CONSOLE=ttyAMA0"
   echo "ANDROIDBOOT_LOGCAT_FILTER=*:V"
+  echo "DIAGNOSTIC_SELINUX_MODE=permissive (CI only; not production)"
   echo "LOGCAT_ROUTE=PL011 serial ttyAMA0 -> $BOOT_LOG"
   echo "LOGCAT_CAPTURED=$LOGCAT_CAPTURED"
   echo "RANCHU_MACHINE=1"
