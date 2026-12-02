@@ -147,8 +147,13 @@ jobs:
         run: |
           set -euo pipefail
           OUTPUT_DIR="runtime/qubevm/qube-android-app/build/outputs/apk/release"
-          APK="$(find "$OUTPUT_DIR" -maxdepth 1 -type f -name '*.apk' -print -quit)"
-          test -n "$APK"
+          mapfile -t APK_FILES < <(find "$OUTPUT_DIR" -maxdepth 1 -type f -name "*.apk" -print | sort)
+          if [[ "${#APK_FILES[@]}" -ne 1 ]]; then
+            printf "Esperado exatamente 1 APK de release; encontrados: %s\n" "${#APK_FILES[@]}" >&2
+            printf "%s\n" "${APK_FILES[@]}" >&2
+            exit 1
+          fi
+          APK="${APK_FILES[0]}"
           test -s "$APK"
           test -s "${ANDROID_KEYSTORE_FILE:-}"
           test -n "$ANDROID_KEYSTORE_PASSWORD"
@@ -159,8 +164,8 @@ jobs:
           APKSIGNER="$SDK_ROOT/build-tools/36.0.0/apksigner"
           test -x "$APKSIGNER"
 
-          # Re-sign the Gradle output with all schemes forced on. apksigner
-          # replaces the previous signatures and recreates the V4 .idsig file.
+          # Force the legacy-compatible signature range (API 1+) while retaining
+          # the APK manifest minSdk. This makes apksigner emit JAR/V1 as well.
           rm -f "${APK}.idsig"
           "$APKSIGNER" sign --verbose \
             --ks "$ANDROID_KEYSTORE_FILE" \
@@ -176,15 +181,21 @@ jobs:
           test -s "$APK"
           test -s "${APK}.idsig"
 
-          echo "Conteúdo de assinatura JAR dentro do APK:"
-          unzip -Z1 "$APK" | grep -Ei '^META-INF/.*\\.(SF|RSA|DSA|EC)
+          echo "Entradas JAR de assinatura presentes no APK:"
+          ZIP_ENTRIES="$(unzip -Z1 "$APK")"
+          printf "%s\n" "$ZIP_ENTRIES" | grep -Ei "^META-INF/.*\.(SF|RSA|DSA|EC)$" || {
+            echo "ERRO: apksigner não criou os arquivos de assinatura V1 em META-INF." >&2
+            exit 1
+          }
+
       - name: Verify APK signatures V1, V2, V3 and V4
         shell: bash
         run: |
           set -euo pipefail
           OUTPUT_DIR="runtime/qubevm/qube-android-app/build/outputs/apk/release"
-          APK="$(find "$OUTPUT_DIR" -maxdepth 1 -type f -name '*.apk' -print -quit)"
-          test -n "$APK"
+          mapfile -t APK_FILES < <(find "$OUTPUT_DIR" -maxdepth 1 -type f -name "*.apk" -print | sort)
+          [[ "${#APK_FILES[@]}" -eq 1 ]]
+          APK="${APK_FILES[0]}"
           test -s "$APK"
           IDSIG="${APK}.idsig"
           test -s "$IDSIG" || {
@@ -209,7 +220,6 @@ jobs:
 
           echo "APK=$APK" >> "$GITHUB_ENV"
           echo "IDSIG=$IDSIG" >> "$GITHUB_ENV"
-
       - name: Upload signed APK and V4 signature file
         uses: actions/upload-artifact@v4
         with:
