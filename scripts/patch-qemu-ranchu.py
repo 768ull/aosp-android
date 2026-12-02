@@ -230,7 +230,7 @@ static void ranchu_goldfish_class_init(ObjectClass *klass, const void *data)
 
     dc->realize = ranchu_goldfish_realize;
     dc->desc = "Android Ranchu Goldfish MMIO compatibility stub";
-    dc->user_creatable = false;
+    dc->user_creatable = true;
 }
 
 static const TypeInfo ranchu_goldfish_stub_info = {
