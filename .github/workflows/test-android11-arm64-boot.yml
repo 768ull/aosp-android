@@ -124,66 +124,32 @@ jobs:
             --force
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
 
-      - name: Patch QEMU launcher to remove the unsupported HVF flag
+      - name: Disable HVF in Android Emulator feature configuration
         shell: bash
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
-          QEMU_BIN="$SDK_ROOT/emulator/qemu/darwin-aarch64/qemu-system-aarch64-headless"
-          test -x "$QEMU_BIN"
-          mv "$QEMU_BIN" "${QEMU_BIN}.github-real"
-          cat > "$QEMU_BIN" <<'WRAPPER'
-          #!/bin/bash
-          set -euo pipefail
-          REAL="${0}.github-real"
-          ARGS=()
-          REMOVED_HVF=0
-          HAS_TCG=0
-          PRE_LOG="${RUNNER_TEMP:-/tmp}/android11-qemu-argv-original.txt"
-          POST_LOG="${RUNNER_TEMP:-/tmp}/android11-qemu-argv-filtered.txt"
-          printf '%s\n' "$@" > "$PRE_LOG"
-          while (($#)); do
-            ARG="$1"
-            shift
-            if [[ "$ARG" == "-enable-hvf" ]]; then
-              REMOVED_HVF=1
-              continue
-            fi
-            if [[ "$ARG" == "-accel" ]]; then
-              ACCEL="${1:-}"
-              if [[ -z "$ACCEL" ]]; then
-                echo "Parâmetro -accel sem valor recebido pelo QEMU." >&2
-                exit 92
-              fi
-              shift
-              case "$ACCEL" in
-                hvf|hax|whpx|kvm)
-                  REMOVED_HVF=1
-                  continue
-                  ;;
-                tcg)
-                  HAS_TCG=1
-                  ARGS+=("-accel" "tcg")
-                  continue
-                  ;;
-                *)
-                  ARGS+=("-accel" "$ACCEL")
-                  continue
-                  ;;
-              esac
-            fi
-            ARGS+=("$ARG")
-          done
-          if [[ "$HAS_TCG" -ne 1 ]]; then
-            ARGS+=("-accel" "tcg")
-          fi
-          printf '%s\n' "${ARGS[@]}" > "$POST_LOG"
-          echo "QEMU wrapper: filtros de aceleração aplicados (HVF removido quando presente); usando TCG."
-          exec "$REAL" "${ARGS[@]}"
-          WRAPPER
-          chmod +x "$QEMU_BIN"
+          FEATURES="$SDK_ROOT/emulator/lib/advancedFeatures.ini"
+          test -s "$FEATURES"
+          cp "$FEATURES" "$RUNNER_TEMP/advancedFeatures.ini.original"
+          python3 - "$FEATURES" <<'PY'
+          import pathlib
+          import re
+          import sys
 
-      - name: Cold boot Android 11 ARM64 with QEMU TCG
+          path = pathlib.Path(sys.argv[1])
+          text = path.read_text()
+          pattern = re.compile(r"(?m)^(\s*HVF\s*=\s*)on(\s*(?:#.*)?$)")
+          updated, count = pattern.subn(r"\1off\2", text)
+          if count != 1:
+              raise SystemExit(f"Esperava exatamente uma linha HVF = on; encontrei {count}.")
+          path.write_text(updated)
+          if not re.search(r"(?m)^\s*HVF\s*=\s*off\s*(?:#.*)?$", path.read_text()):
+              raise SystemExit("Não consegui confirmar HVF = off no advancedFeatures.ini.")
+          print("Configuração confirmada: HVF = off")
+          PY
+          grep -nE '^\s*(HYPERV|HVF|KVM|HAXM)\s*=' "$FEATURES"
+      - name: Cold boot Android 11 ARM64 with TCG only
         shell: bash
         timeout-minutes: 35
         run: |
@@ -191,12 +157,13 @@ jobs:
           SDK_ROOT="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
           export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$RUNNER_TEMP/android11-avd}"
           export ANDROID_I_WANT_MY_TCG=yes
+          export ANDROID_EMULATOR_FEATURES="-HVF"
           LOG="$RUNNER_TEMP/android11-apple-emulator.log"
           "$SDK_ROOT/emulator/emulator" \
             -avd android11-arm64 \
             -no-window -no-audio -no-boot-anim -no-snapshot \
-            -accel off -gpu swiftshader_indirect -verbose \
-            -qemu -accel tcg > "$LOG" 2>&1 &
+            -feature -HVF \
+            -accel off -gpu swiftshader_indirect -verbose > "$LOG" 2>&1 &
           EMULATOR_PID=$!
           cleanup() {
             kill "$EMULATOR_PID" 2>/dev/null || true
@@ -205,6 +172,28 @@ jobs:
           trap cleanup EXIT
           ADB="$SDK_ROOT/platform-tools/adb"
           "$ADB" start-server
+          # Confirme no próprio log que HVF foi desligado antes de esperar o boot.
+          for _ in {1..60}; do
+            if grep -Eq 'HVF[[:space:]]*=[[:space:]]*off|HVF = off' "$LOG"; then
+              break
+            fi
+            if grep -Eq 'HVF[[:space:]]*=[[:space:]]*on|HVF = on' "$LOG"; then
+              echo "O Android Emulator ainda habilitou HVF, apesar da configuração explícita." >&2
+              tail -n 180 "$LOG" >&2 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          if ! grep -Eq 'HVF[[:space:]]*=[[:space:]]*off|HVF = off' "$LOG"; then
+            echo "O log não confirmou HVF = off." >&2
+            tail -n 180 "$LOG" >&2 || true
+            exit 1
+          fi
+          if grep -q -- '-enable-hvf' "$LOG"; then
+            echo "O QEMU ainda recebeu -enable-hvf; boot cancelado antes de repetir a falha." >&2
+            tail -n 180 "$LOG" >&2 || true
+            exit 1
+          fi
           DEADLINE=$((SECONDS + 1800))
           BOOTED=0
           while (( SECONDS < DEADLINE )); do
@@ -237,8 +226,6 @@ jobs:
           path: |
             ${{ runner.temp }}/android11-apple-emulator.log
             ${{ runner.temp }}/android11-apple-logcat.txt
-            ${{ runner.temp }}/android11-qemu-argv-original.txt
-            ${{ runner.temp }}/android11-qemu-argv-filtered.txt
           if-no-files-found: warn
           compression-level: 6
           retention-days: 14
