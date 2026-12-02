@@ -156,13 +156,15 @@ jobs:
           SDK_ROOT="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
           export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$RUNNER_TEMP/android11-avd}"
           LOG="$RUNNER_TEMP/android11-emulator-boot.log"
+          # O runner macOS pode não disponibilizar HVF; usar TCG explicitamente.
+          export ANDROID_I_WANT_MY_TCG=yes
           "$SDK_ROOT/emulator/emulator" \
             -avd android11-arm64 \
             -no-window \
             -no-audio \
             -no-boot-anim \
             -no-snapshot \
-            -accel auto \
+            -accel off \
             -gpu swiftshader_indirect \
             -verbose > "$LOG" 2>&1 &
           EMULATOR_PID=$!
