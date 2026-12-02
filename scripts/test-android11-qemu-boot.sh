@@ -122,10 +122,13 @@ echo "Iniciando Android 11 ARM64 com QEMU 11.1.3 em TCG multithread."
   -drive "if=none,index=4,id=system,file=$SYSTEM_IMAGE,format=$SYSTEM_FORMAT,readonly=on" \
   -device virtio-blk-device,drive=system \
   -device virtio-rng-device \
-  -device virtio-gpu-device \
+  -device virtio-gpu-gl-device \
+  -device virtio-keyboard-device \
+  -device virtio-tablet-device \
   -netdev user,id=mynet \
   -device virtio-net-device,netdev=mynet \
-  -display none \
+  -show-cursor \
+  -display cocoa,gl=on \
   -serial "file:$BOOT_LOG" \
   -monitor none \
   -no-reboot \
