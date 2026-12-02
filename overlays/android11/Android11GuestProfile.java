@@ -60,7 +60,7 @@ public final class Android11GuestProfile {
 
         machine.resetBoardDefaultsForArchChange();
         machine.setArch(Config.Arch.aarch64);
-        machine.setMachineType("virt");
+        machine.setMachineType("ranchu");
         machine.setCpu("cortex-a53");
         machine.setCpuNum(4);
         machine.setMemory(2048);
@@ -116,8 +116,7 @@ public final class Android11GuestProfile {
                 + "androidboot.vbmeta.hash_alg=sha256 androidboot.vbmeta.size=" + size.group(1) + " "
                 + "qemu=1 qemu.avd_name=android11-native-qemu qemu.encrypt=1 "
                 + "qemu.camera_hq_edge_processing=0 qemu.camera_protocol_ver=1 "
-                + "qemu.dalvik.vm.heapsize=512m qemu.gles=1 qemu.gltransport=pipe "
-                + "qemu.gltransport.drawFlushInterval=800 qemu.opengles.version=196609 "
+                + "qemu.dalvik.vm.heapsize=512m qemu.gles=0 qemu.opengles.version=0 "
                 + "qemu.settings.system.screen_off_timeout=2147483647 qemu.skin=1080x1920 "
                 + "qemu.uirenderer=skiagl qemu.vsync=60 qemu.wifi=1";
     }
