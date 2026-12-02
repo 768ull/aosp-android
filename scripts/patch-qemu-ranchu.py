@@ -379,6 +379,7 @@ def main() -> int:
             "static void ranchu_machine_class_init(ObjectClass *oc, const void *data)\n"
             "{\n"
             "    MachineClass *mc = MACHINE_CLASS(oc);\n"
+            "    arm_virt_compat_default_set(mc);\n"
             "    mc->desc = \"Android/ARM Ranchu with Goldfish compatibility devices\";\n"
             "    mc->max_cpus = 16;\n"
             "}\n"
