@@ -38,8 +38,8 @@ public final class Android11GuestInstaller {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final String[] REQUIRED_FILES = {
             "system.qcow2", "kernel-ranchu", "ramdisk.img", "vendor.img",
-            "encryptionkey.img", "encryptionkey.qcow2", "userdata.img",
-            "userdata.qcow2", "cache.qcow2", "VerifiedBootParams.textproto",
+            "encryptionkey.img", "encryptionkey.qcow2", "userdata.qcow2",
+            "cache.qcow2", "VerifiedBootParams.textproto",
             "build.prop", "SHA256SUMS.txt"
     };
 
