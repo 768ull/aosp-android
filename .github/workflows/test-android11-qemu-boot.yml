@@ -84,7 +84,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          brew install glib pixman pkg-config meson ninja e2fsprogs
+          brew install glib pixman libslirp pkg-config meson ninja e2fsprogs
 
       - name: Build QEMU 11.1.3 for Apple Silicon host
         shell: bash
@@ -107,7 +107,6 @@ jobs:
             --disable-curses \
             --disable-vnc \
             --disable-spice \
-            --disable-slirp \
             --disable-docs \
             --disable-guest-agent
           make -j2 qemu-system-aarch64
