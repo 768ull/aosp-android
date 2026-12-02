@@ -110,47 +110,25 @@ jobs:
           echo "ANDROID11_IMAGE_DIR=$IMAGE_DIR" >> "$GITHUB_ENV"
           du -h "$IMAGE_DIR"/* 2>/dev/null | sort -h | tail -25
 
-      - name: Install QEMU host build dependencies
+      - name: Install QEMU with ANGLE and VirGL for Apple Silicon
         shell: bash
+        timeout-minutes: 70
         run: |
           set -euo pipefail
-          brew install glib pixman libslirp virglrenderer pkg-config meson ninja e2fsprogs
-
-      - name: Build QEMU 11.1.3 for Apple Silicon host
-        shell: bash
-        timeout-minutes: 45
-        run: |
-          set -euo pipefail
-          SRC="$RUNNER_TEMP/qemu-11.1.3"
-          curl --fail --location --retry 5 --retry-all-errors \
-            https://download.qemu.org/qemu-11.1.3.tar.xz \
-            --output "$RUNNER_TEMP/qemu-11.1.3.tar.xz"
-          mkdir -p "$SRC"
-          tar -xf "$RUNNER_TEMP/qemu-11.1.3.tar.xz" -C "$SRC" --strip-components=1
-          mkdir -p "$SRC/build"
-          cd "$SRC/build"
-          ../configure \
-            --target-list=aarch64-softmmu \
-            --disable-werror \
-            --enable-cocoa \
-            --enable-opengl \
-            --enable-virglrenderer \
-            --disable-gtk \
-            --disable-sdl \
-            --disable-curses \
-            --disable-vnc \
-            --disable-spice \
-            --disable-docs \
-            --disable-guest-agent
-          make -j2 qemu-system-aarch64 qemu-img
-          QEMU_BIN="$SRC/build/qemu-system-aarch64"
-          QEMU_IMG="$SRC/build/qemu-img"
+          # The stock macOS libepoxy bottle has no epoxy/egl.h. Use the
+          # Apple-Silicon QEMU tap that builds ANGLE/EGL through Metal and
+          # enables QEMU's Cocoa gl=es backend.
+          brew tap milesbuckton/qemu-virgl
+          brew install milesbuckton/qemu-virgl/qemu-virgl
+          QEMU_BIN="$(brew --prefix)/opt/qemu-virgl/bin/qemu-system-aarch64"
+          QEMU_IMG="$(brew --prefix)/opt/qemu-virgl/bin/qemu-img"
           test -x "$QEMU_BIN"
           test -x "$QEMU_IMG"
           "$QEMU_BIN" --version
           "$QEMU_IMG" --version
           "$QEMU_BIN" -device help | grep -E 'virtio-(blk|gpu|net|rng)-(device|pci)|virtio-gpu-gl-device' > "$RUNNER_TEMP/android11-qemu-devices.txt"
           cat "$RUNNER_TEMP/android11-qemu-devices.txt"
+          "$QEMU_BIN" -display help 2>&1 | grep -E 'cocoa' || true
           echo "QEMU_BIN=$QEMU_BIN" >> "$GITHUB_ENV"
           echo "QEMU_IMG=$QEMU_IMG" >> "$GITHUB_ENV"
 
