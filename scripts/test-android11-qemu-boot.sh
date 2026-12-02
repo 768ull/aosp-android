@@ -68,8 +68,8 @@ import re
 import sys
 
 raw = pathlib.Path(sys.argv[1]).read_text(errors="replace")
-digest_match = re.search(r'(?im)^\s*(?:vbmeta_)?digest\s*:\s*["']?([0-9a-f]{64})', raw)
-size_match = re.search(r'(?im)^\s*(?:vbmeta_)?size\s*:\s*["']?([0-9]+)', raw)
+digest_match = re.search(r"""(?im)^\s*(?:vbmeta_)?digest\s*:\s*["']?([0-9a-f]{64})""", raw)
+size_match = re.search(r"""(?im)^\s*(?:vbmeta_)?size\s*:\s*["']?([0-9]+)""", raw)
 print((digest_match.group(1) if digest_match else ""), (size_match.group(1) if size_match else ""))
 PY
   )
