@@ -1,0 +1,136 @@
+name: Test Android 11 ARM64 with QEMU 11.1.3
+run-name: "Android 11 ARM64 — teste do QEMU nativo (execução #${{ github.run_number }})"
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - android-11.0.0
+    paths:
+      - ".github/workflows/test-android11-qemu-boot.yml"
+      - "scripts/test-android11-qemu-boot.sh"
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: android11-qemu-native-boot
+  cancel-in-progress: false
+
+jobs:
+  qemu-boot:
+    name: QEMU 11.1.3 — boot Android 11 ARM64 com TCG
+    runs-on: macos-latest
+    timeout-minutes: 100
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Confirm Apple Silicon runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(uname -m)" == "arm64" ]]
+          sw_vers
+          brew --version
+
+      - name: Locate latest successful Android 11 ARM64 image artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUN_ID="$(gh run list \
+            --repo "$GITHUB_REPOSITORY" \
+            --workflow build-android11-guest.yml \
+            --branch android-11.0.0 \
+            --status success \
+            --limit 1 \
+            --json databaseId \
+            --jq '.[0].databaseId')"
+          if [[ -z "$RUN_ID" || "$RUN_ID" == "null" ]]; then
+            echo "Nenhuma imagem Android 11 ARM64 validada foi encontrada." >&2
+            exit 1
+          fi
+          echo "ANDROID11_IMAGE_RUN_ID=$RUN_ID" >> "$GITHUB_ENV"
+          echo "Imagem obtida da execução: $RUN_ID"
+
+      - name: Download and extract Android 11 guest image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/android11-artifact" "$RUNNER_TEMP/android11-image"
+          gh run download "$ANDROID11_IMAGE_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name android11-aosp-arm64-sdk-image \
+            --dir "$RUNNER_TEMP/android11-artifact"
+          PACKAGE="$(find "$RUNNER_TEMP/android11-artifact" -type f -name '*.zip' -print -quit)"
+          if [[ -z "$PACKAGE" ]]; then
+            echo "O artefato não contém o ZIP da imagem Android 11." >&2
+            find "$RUNNER_TEMP/android11-artifact" -maxdepth 4 -type f -print >&2
+            exit 1
+          fi
+          unzip -q "$PACKAGE" -d "$RUNNER_TEMP/android11-image"
+          SYSTEM_IMAGE="$(find "$RUNNER_TEMP/android11-image" -type f -name system.img -print -quit)"
+          test -n "$SYSTEM_IMAGE"
+          IMAGE_DIR="$(dirname "$SYSTEM_IMAGE")"
+          echo "ANDROID11_IMAGE_DIR=$IMAGE_DIR" >> "$GITHUB_ENV"
+          du -h "$IMAGE_DIR"/* 2>/dev/null | sort -h | tail -25
+
+      - name: Install QEMU host build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install glib pixman pkg-config meson ninja e2fsprogs
+
+      - name: Build QEMU 11.1.3 for Apple Silicon host
+        shell: bash
+        timeout-minutes: 45
+        run: |
+          set -euo pipefail
+          SRC="$RUNNER_TEMP/qemu-11.1.3"
+          curl --fail --location --retry 5 --retry-all-errors \
+            https://download.qemu.org/qemu-11.1.3.tar.xz \
+            --output "$RUNNER_TEMP/qemu-11.1.3.tar.xz"
+          mkdir -p "$SRC"
+          tar -xf "$RUNNER_TEMP/qemu-11.1.3.tar.xz" -C "$SRC" --strip-components=1
+          mkdir -p "$SRC/build"
+          cd "$SRC/build"
+          ../configure \
+            --target-list=aarch64-softmmu \
+            --disable-werror \
+            --disable-gtk \
+            --disable-sdl \
+            --disable-curses \
+            --disable-vnc \
+            --disable-spice \
+            --disable-slirp \
+            --disable-docs \
+            --disable-guest-agent
+          make -j2 qemu-system-aarch64
+          QEMU_BIN="$SRC/build/qemu-system-aarch64"
+          test -x "$QEMU_BIN"
+          "$QEMU_BIN" --version
+          "$QEMU_BIN" -device help | grep -E 'virtio-(blk|gpu|net|rng)-(device|pci)' > "$RUNNER_TEMP/android11-qemu-devices.txt"
+          cat "$RUNNER_TEMP/android11-qemu-devices.txt"
+          echo "QEMU_BIN=$QEMU_BIN" >> "$GITHUB_ENV"
+
+      - name: Boot Android 11 with native QEMU and software TCG
+        shell: bash
+        timeout-minutes: 55
+        env:
+          BOOT_TIMEOUT_SECONDS: "3000"
+        run: bash scripts/test-android11-qemu-boot.sh
+
+      - name: Upload QEMU Android 11 boot diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android11-qemu-native-boot-diagnostics
+          path: ${{ runner.temp }}/android11-qemu-test/
+          if-no-files-found: warn
+          compression-level: 6
+          retention-days: 14
