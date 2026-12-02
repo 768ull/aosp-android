@@ -82,6 +82,10 @@ echo "==> Aplicando patches Android do QubeVM"
   cd "$JNI_DIR/virglrenderer"
   patch --batch --forward -p1 < "$JNI_DIR/patches/virglrenderer-1.3.0-android-egl.patch"
 )
+
+echo "==> Integrando a placa ARM Ranchu e dispositivos Goldfish ao QEMU 11.1.3"
+python3 "$ROOT_DIR/scripts/patch-qemu-ranchu.py" "$JNI_DIR/qemu"
+
 # Pixman 0.46.4 source archive already ships meson.build.
 # QubeVM's make targets configure Pixman directly with Meson; autogen.sh is absent.
 
