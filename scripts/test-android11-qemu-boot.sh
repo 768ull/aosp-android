@@ -34,7 +34,7 @@ prepare_disk() {
   else
     truncate -s "$fallback_size" "$target"
     if [[ "$name" == "userdata" || "$name" == "cache" ]]; then
-      MKFS="$(command -v mke2fs || true)"
+      MKFS="$(command -v mke2fs || find "$(brew --prefix e2fsprogs)" -type f -name mke2fs -print -quit 2>/dev/null || true)"
       if [[ -z "$MKFS" ]]; then
         echo "mke2fs não encontrado para preparar $name.img." >&2
         exit 2
