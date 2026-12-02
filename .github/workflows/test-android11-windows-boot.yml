@@ -1,0 +1,165 @@
+name: Test Android 11 on Windows virtual machine
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - android-11.0.0
+    paths:
+      - ".github/workflows/test-android11-windows-boot.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android11-windows-boot-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-x64:
+    name: Windows virtual machine — boot Android 11 x86_64
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android 11 x86_64 emulator image
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $SdkRoot = $env:ANDROID_HOME
+          if ([string]::IsNullOrWhiteSpace($SdkRoot)) { $SdkRoot = $env:ANDROID_SDK_ROOT }
+          if ([string]::IsNullOrWhiteSpace($SdkRoot)) { $SdkRoot = Join-Path $env:LOCALAPPDATA "Android\Sdk" }
+          New-Item -ItemType Directory -Force -Path $SdkRoot | Out-Null
+          $SdkManager = Get-ChildItem -Path (Join-Path $SdkRoot "cmdline-tools") -Filter "sdkmanager.bat" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $SdkManager) { throw "sdkmanager.bat não foi encontrado em $SdkRoot\cmdline-tools." }
+
+          "ANDROID_HOME=$SdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "ANDROID_SDK_ROOT=$SdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+          $LicenseAnswers = 1..40 | ForEach-Object { "y" }
+          $LicenseAnswers | & $SdkManager "--sdk_root=$SdkRoot" --licenses
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao aceitar as licenças do Android SDK." }
+
+          & $SdkManager "--sdk_root=$SdkRoot" --install emulator platform-tools "system-images;android-30;default;x86_64"
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar Android Emulator/API 30 x86_64." }
+
+          if (-not (Test-Path (Join-Path $SdkRoot "emulator\emulator.exe"))) { throw "emulator.exe não foi instalado." }
+          if (-not (Test-Path (Join-Path $SdkRoot "platform-tools\adb.exe"))) { throw "adb.exe não foi instalado." }
+
+      - name: Create AVD in the same directory used by the emulator
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $SdkRoot = $env:ANDROID_HOME
+          $AvdManager = Get-ChildItem -Path (Join-Path $SdkRoot "cmdline-tools") -Filter "avdmanager.bat" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $AvdManager) { throw "avdmanager.bat não foi encontrado." }
+
+          # Use the standard Windows AVD directory for both avdmanager and emulator.
+          # The previous workflow created the AVD in the profile, then pointed
+          # the emulator at another RUNNER_TEMP directory without the .ini file.
+          $AvdHome = Join-Path $env:USERPROFILE ".android\avd"
+          $AvdName = "android11-windows-x64"
+          New-Item -ItemType Directory -Force -Path $AvdHome | Out-Null
+          $env:ANDROID_AVD_HOME = $AvdHome
+          "ANDROID_AVD_HOME=$AvdHome" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+          "no" | & $AvdManager create avd --name $AvdName --package "system-images;android-30;default;x86_64" --device pixel_2 --force
+          if ($LASTEXITCODE -ne 0) { throw "Não foi possível criar o AVD Android 11 x86_64." }
+
+          $AvdIni = Join-Path $AvdHome "$AvdName.ini"
+          if (-not (Test-Path $AvdIni)) {
+            Write-Host "O AVD ini não está na pasta escolhida; verificando o local padrão..."
+            $FallbackIni = Join-Path $env:USERPROFILE ".android\avd\$AvdName.ini"
+            if (Test-Path $FallbackIni) { Copy-Item -Force $FallbackIni $AvdIni }
+          }
+          if (-not (Test-Path $AvdIni)) {
+            & $AvdManager list avd
+            Get-ChildItem -Path (Join-Path $env:USERPROFILE ".android") -Recurse -Filter "$AvdName.ini" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName }
+            throw "O arquivo $AvdName.ini não foi criado em ANDROID_AVD_HOME=$AvdHome."
+          }
+
+          Write-Host "AVD ini confirmado: $AvdIni"
+          Get-Content $AvdIni
+          & (Join-Path $SdkRoot "emulator\emulator.exe") -list-avds
+          if ($LASTEXITCODE -ne 0) { throw "O emulador não conseguiu listar os AVDs." }
+
+      - name: Cold boot Android 11 on Windows with software emulation
+        shell: pwsh
+        timeout-minutes: 45
+        run: |
+          $ErrorActionPreference = "Stop"
+          $SdkRoot = $env:ANDROID_HOME
+          $env:ANDROID_AVD_HOME = Join-Path $env:USERPROFILE ".android\avd"
+          $AvdName = "android11-windows-x64"
+          $AvdIni = Join-Path $env:ANDROID_AVD_HOME "$AvdName.ini"
+          if (-not (Test-Path $AvdIni)) { throw "AVD ini ausente antes do boot: $AvdIni" }
+
+          $Emulator = Join-Path $SdkRoot "emulator\emulator.exe"
+          $Adb = Join-Path $SdkRoot "platform-tools\adb.exe"
+          $Log = Join-Path $env:RUNNER_TEMP "android11-windows-emulator.log"
+          $Err = Join-Path $env:RUNNER_TEMP "android11-windows-emulator-error.log"
+          $env:ANDROID_I_WANT_MY_TCG = "yes"
+
+          $ListedAvds = (& $Emulator -list-avds | Out-String)
+          Write-Host ("AVDs disponíveis:" + [Environment]::NewLine + $ListedAvds)
+          if ($ListedAvds -notmatch [regex]::Escape($AvdName)) { throw "O AVD $AvdName não aparece em -list-avds." }
+
+          $Arguments = @("-avd",$AvdName,"-no-window","-no-audio","-no-boot-anim","-no-snapshot","-accel","off","-gpu","swiftshader_indirect","-verbose")
+          $Process = Start-Process -FilePath $Emulator -ArgumentList $Arguments -PassThru -RedirectStandardOutput $Log -RedirectStandardError $Err
+          try {
+            & $Adb start-server
+            if ($LASTEXITCODE -ne 0) { throw "adb não iniciou." }
+
+            $Deadline = (Get-Date).AddMinutes(40)
+            $Booted = $false
+            while ((Get-Date) -lt $Deadline) {
+              $Process.Refresh()
+              if ($Process.HasExited) {
+                Get-Content $Log -Tail 200 -ErrorAction SilentlyContinue
+                Get-Content $Err -Tail 200 -ErrorAction SilentlyContinue
+                throw "O Android Emulator encerrou antes de concluir o boot."
+              }
+              $Value = (& $Adb -e shell getprop sys.boot_completed 2>$null | Out-String).Trim()
+              if ($Value -eq "1") { $Booted = $true; break }
+              Start-Sleep -Seconds 5
+            }
+            if (-not $Booted) {
+              Get-Content $Log -Tail 250 -ErrorAction SilentlyContinue
+              Get-Content $Err -Tail 250 -ErrorAction SilentlyContinue
+              throw "Android 11 x86_64 não confirmou sys.boot_completed=1 dentro do limite."
+            }
+
+            $Release = (& $Adb -e shell getprop ro.build.version.release | Out-String).Trim()
+            $Api = (& $Adb -e shell getprop ro.build.version.sdk | Out-String).Trim()
+            $Abi = (& $Adb -e shell getprop ro.product.cpu.abi | Out-String).Trim()
+            Write-Host "Android: $Release / API $Api / ABI $Abi"
+            if ($Release -ne "11" -or $Api -ne "30" -or $Abi -notmatch "^x86_64") {
+              throw "O sistema iniciado não corresponde ao Android 11 x86_64."
+            }
+
+            & $Adb -e logcat -d -t 1500 | Out-File -FilePath (Join-Path $env:RUNNER_TEMP "android11-windows-logcat.txt") -Encoding utf8
+            "ANDROID11_WINDOWS_X64_BOOT=passed" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+          finally {
+            if ($Process -and -not $Process.HasExited) {
+              Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
+            }
+          }
+
+      - name: Upload Windows x86_64 boot diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android11-windows-x64-diagnostics
+          path: |
+            ${{ runner.temp }}/android11-windows-emulator.log
+            ${{ runner.temp }}/android11-windows-emulator-error.log
+            ${{ runner.temp }}/android11-windows-logcat.txt
+          if-no-files-found: warn
+          compression-level: 6
+          retention-days: 14
