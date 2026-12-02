@@ -154,28 +154,65 @@ shutil.copyfile(profile_source, profile_target)
 
 # Android SDK guest storage is attached through virtio-mmio block devices.
 executor = executor_file.read_text(encoding="utf-8")
-drive_marker = 'String cache = QubeSettingsManager.getDiskCache(QubeApplication.getInstance());'
-drive_patch = '''String cache = QubeSettingsManager.getDiskCache(QubeApplication.getInstance());
-            if ("virtio-blk-device".equals(hdInterface) || "virtio-blk-device-ro".equals(hdInterface)) {
-                String driveId = "hd" + index;
-                String imageFormat = imagePath.toLowerCase(java.util.Locale.US).endsWith(".qcow2")
-                        ? "qcow2" : "raw";
-                String driveParams = "if=none,index=" + index + ",id=" + driveId
-                        + ",media=disk,format=" + imageFormat + ",file=" + qemuOpt(imagePath);
-                if ("virtio-blk-device-ro".equals(hdInterface)) {
-                    driveParams += ",readonly=on";
-                }
-                if (cache != null && !cache.equals("default")) {
-                    driveParams += ",cache=" + cache;
-                }
-                paramsList.add("-drive");
-                paramsList.add(driveParams);
-                paramsList.add("-device");
-                paramsList.add("virtio-blk-device,drive=" + driveId);
-                return;
-            }
-'''
-executor = replace_once(executor, drive_marker, drive_patch, "integração de disco virtio-mmio")
+virtio_marker = '"virtio-blk-device".equals(hdInterface)'
+if virtio_marker in executor:
+    # Make this preparation idempotent while still checking the whole mapping exists.
+    required_tokens = (
+        '"virtio-blk-device-ro".equals(hdInterface)',
+        'paramsList.add("virtio-blk-device,drive=" + driveId)',
+        'imagePath.toLowerCase(java.util.Locale.US).endsWith(".qcow2")',
+    )
+    missing = [token for token in required_tokens if token not in executor]
+    if missing:
+        raise SystemExit(
+            "A integração virtio-mmio já existe, mas está incompleta: " + ", ".join(missing)
+        )
+else:
+    # Match the Java declaration independent of indentation and CRLF/LF line endings.
+    # The previous exact-string replacement failed on whitespace-only upstream changes.
+    cache_line = re.compile(
+        r"(?m)^(?P<indent>[ \t]*)String[ \t]+cache[ \t]*=[ \t]*"
+        r"QubeSettingsManager\.getDiskCache\(QubeApplication\.getInstance\(\)\);[ \t]*$"
+    )
+    matches = list(cache_line.finditer(executor))
+    if len(matches) != 1:
+        nearby = [
+            line.strip()
+            for line in executor.splitlines()
+            if "getDiskCache" in line or "String cache" in line
+        ]
+        raise SystemExit(
+            "Não foi possível aplicar o mapeamento virtio-mmio: esperava uma declaração "
+            "de cache em VMExecutor.addHardDisk; encontrei "
+            f"{len(matches)}. Linhas relacionadas: {nearby}"
+        )
+    indent = matches[0].group("indent")
+    drive_patch = "\n".join([
+        indent + "String cache = QubeSettingsManager.getDiskCache(QubeApplication.getInstance());",
+        indent + 'if ("virtio-blk-device".equals(hdInterface) || "virtio-blk-device-ro".equals(hdInterface)) {',
+        indent + '    String driveId = "hd" + index;',
+        indent + '    String imageFormat = imagePath.toLowerCase(java.util.Locale.US).endsWith(".qcow2")',
+        indent + '            ? "qcow2" : "raw";',
+        indent + '    String driveParams = "if=none,index=" + index + ",id=" + driveId',
+        indent + '            + ",media=disk,format=" + imageFormat + ",file=" + qemuOpt(imagePath);',
+        indent + '    if ("virtio-blk-device-ro".equals(hdInterface)) {',
+        indent + '        driveParams += ",readonly=on";',
+        indent + "    }",
+        indent + '    if (cache != null && !cache.equals("default")) {',
+        indent + '        driveParams += ",cache=" + cache;',
+        indent + "    }",
+        indent + '    paramsList.add("-drive");',
+        indent + "    paramsList.add(driveParams);",
+        indent + '    paramsList.add("-device");',
+        indent + '    paramsList.add("virtio-blk-device,drive=" + driveId);',
+        indent + "    return;",
+        indent + "}",
+    ])
+    executor, count = cache_line.subn(lambda _match: drive_patch, executor, count=1)
+    if count != 1:
+        raise SystemExit("Falha inesperada ao inserir suporte a discos virtio-mmio.")
+    if virtio_marker not in executor:
+        raise SystemExit("A validação posterior do suporte virtio-mmio falhou.")
 executor_file.write_text(executor, encoding="utf-8")
 
 # QubeVM upstream enabled KVM merely because the host ABI was ARM64. Check actual access
