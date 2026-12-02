@@ -371,11 +371,126 @@ def main() -> int:
         )
         virt = replace_once(
             virt,
+            "    virt_flash_fdt(vms, sysmem, secure_sysmem ?: sysmem);\n",
+            "    if (!ranchu_machine_enabled(MACHINE(vms))) {\n"
+            "        virt_flash_fdt(vms, sysmem, secure_sysmem ?: sysmem);\n"
+            "    }\n",
+            "Ranchu boot ROM / virt flash guard",
+        )
+        virt = replace_once(
+            virt,
+            "    create_msi_controller(vms);\n",
+            "    if (!ranchu_machine_enabled(MACHINE(vms))) {\n"
+            "        create_msi_controller(vms);\n"
+            "    }\n",
+            "Ranchu PCI MSI controller guard",
+        )
+        virt = replace_once(
+            virt,
+            "    fdt_add_pmu_nodes(vms);\n",
+            "    if (!ranchu_machine_enabled(MACHINE(vms))) {\n"
+            "        fdt_add_pmu_nodes(vms);\n"
+            "    }\n",
+            "Ranchu PMU interrupt map guard",
+        )
+        virt = replace_once(
+            virt,
+            "    if (!vms->secure) {\n"
+            "        Chardev *serial1 = serial_hd(1);\n",
+            "    if (!ranchu_machine_enabled(MACHINE(vms)) && !vms->secure) {\n"
+            "        Chardev *serial1 = serial_hd(1);\n",
+            "Ranchu UART1 / Goldfish events address guard",
+        )
+        virt = replace_once(
+            virt,
             "    create_rtc(vms);\n",
             "    if (!ranchu_machine_enabled(MACHINE(vms))) {\n"
             "        create_rtc(vms);\n"
             "    }\n",
             "RTC mapping conflict guard",
+        )
+        virt = replace_once(
+            virt,
+            "    create_pcie(vms);\n"
+            "    create_cxl_host_reg_region(vms);\n",
+            "    if (!ranchu_machine_enabled(MACHINE(vms))) {\n"
+            "        create_pcie(vms);\n"
+            "        create_cxl_host_reg_region(vms);\n"
+            "    }\n",
+            "Ranchu PCI / CXL address and IRQ guard",
+        )
+        virt = replace_once(
+            virt,
+            "    if (aarch64 && firmware_loaded && virt_is_acpi_enabled(vms)) {\n"
+            "        vms->acpi_dev = create_acpi_ged(vms);\n"
+            "        vms->generic_error_notifier.notify = virt_generic_error_req;\n"
+            "        notifier_list_add(&acpi_generic_error_notifiers,\n"
+            "                          &vms->generic_error_notifier);\n"
+            "    } else {\n"
+            "        create_gpio_devices(vms, VIRT_GPIO, sysmem);\n"
+            "    }\n",
+            "    if (!ranchu_machine_enabled(MACHINE(vms))) {\n"
+            "        if (aarch64 && firmware_loaded && virt_is_acpi_enabled(vms)) {\n"
+            "            vms->acpi_dev = create_acpi_ged(vms);\n"
+            "            vms->generic_error_notifier.notify = virt_generic_error_req;\n"
+            "            notifier_list_add(&acpi_generic_error_notifiers,\n"
+            "                              &vms->generic_error_notifier);\n"
+            "        } else {\n"
+            "            create_gpio_devices(vms, VIRT_GPIO, sysmem);\n"
+            "        }\n"
+            "    }\n",
+            "Ranchu GPIO / ACPI device guard",
+        )
+        virt = replace_once(
+            virt,
+            "    if (vms->secure && !vmc->no_secure_gpio) {\n"
+            "        create_gpio_devices(vms, VIRT_SECURE_GPIO, secure_sysmem);\n"
+            "    }\n",
+            "    if (!ranchu_machine_enabled(MACHINE(vms))\n"
+            "        && vms->secure && !vmc->no_secure_gpio) {\n"
+            "        create_gpio_devices(vms, VIRT_SECURE_GPIO, secure_sysmem);\n"
+            "    }\n",
+            "Ranchu secure GPIO guard",
+        )
+        virt = replace_once(
+            virt,
+            "    vms->fw_cfg = create_fw_cfg(vms, &address_space_memory);\n"
+            "    rom_set_fw(vms->fw_cfg);\n",
+            "    if (!ranchu_machine_enabled(MACHINE(vms))) {\n"
+            "        vms->fw_cfg = create_fw_cfg(vms, &address_space_memory);\n"
+            "        rom_set_fw(vms->fw_cfg);\n"
+            "    }\n",
+            "Ranchu FW_CFG address guard",
+        )
+        virt = replace_once(
+            virt,
+            "    create_platform_bus(vms);\n",
+            "    if (!ranchu_machine_enabled(MACHINE(vms))) {\n"
+            "        create_platform_bus(vms);\n"
+            "    }\n",
+            "Ranchu platform bus address guard",
+        )
+        virt = replace_once(
+            virt,
+            "    if (machine->nvdimms_state->is_enabled) {\n",
+            "    if (!ranchu_machine_enabled(machine)\n"
+            "        && machine->nvdimms_state->is_enabled) {\n",
+            "Ranchu NVDIMM FW_CFG guard",
+        )
+        virt = replace_once(
+            virt,
+            "    AddressSpace *as = arm_boot_address_space(cpu, info);\n\n"
+            "    cxl_hook_up_pxb_registers(vms->bus, &vms->cxl_devices_state,\n",
+            "    AddressSpace *as = arm_boot_address_space(cpu, info);\n\n"
+            "    /* Ranchu has no generic virt PCI/ACPI/fw_cfg topology. */\n"
+            "    if (ranchu_machine_enabled(ms)) {\n"
+            "        if (arm_load_dtb(info->dtb_start, info, info->dtb_limit, as, ms, cpu) < 0) {\n"
+            "            exit(1);\n"
+            "        }\n"
+            "        return;\n"
+            "    }\n\n"
+            "    cxl_hook_up_pxb_registers(vms->bus, &vms->cxl_devices_state,\n",
+            "Ranchu final DTB callback",
         )
         type_marker = "static void machvirt_machine_init(void)\n"
         type_block = (
@@ -436,6 +551,13 @@ def main() -> int:
         "ranchu_create_devices(vms);",
         "TYPE_RANCHU_MACHINE",
         "ranchu_machine_info",
+        "if (ranchu_machine_enabled(ms))",
+        "arm_load_dtb(info->dtb_start, info, info->dtb_limit, as, ms, cpu)",
+        "create_rtc(vms);",
+        "create_pcie(vms);",
+        "create_gpio_devices(vms, VIRT_GPIO, sysmem);",
+        "create_fw_cfg(vms, &address_space_memory)",
+        "create_platform_bus(vms);",
     )
     missing = [token for token in required if token not in final_virt]
     if missing or "ranchu-goldfish.c" not in final_meson:
