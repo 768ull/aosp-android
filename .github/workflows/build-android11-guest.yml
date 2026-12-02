@@ -152,22 +152,33 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y qemu-utils zip
+          sudo apt-get install -y qemu-utils e2fsprogs zip
           OUT="$RUNNER_TEMP/android11-aosp-arm64-qemu-guest"
           mkdir -p "$OUT"
           echo "Convertendo system.img para QCOW2 comprimido sem modificar a imagem original."
           qemu-img convert -p -f raw -O qcow2 -c "$ANDROID11_IMAGE_DIR/system.img" "$OUT/system.qcow2"
-          for file in kernel-ranchu ramdisk.img vendor.img encryptionkey.img userdata.img VerifiedBootParams.textproto build.prop; do
+          for file in kernel-ranchu ramdisk.img vendor.img encryptionkey.img VerifiedBootParams.textproto build.prop; do
             test -s "$ANDROID11_IMAGE_DIR/$file"
             cp "$ANDROID11_IMAGE_DIR/$file" "$OUT/$file"
           done
           (
             cd "$OUT"
-            # Pre-create writable guest overlays so the Android app does not need
-            # to ship qemu-img or depend on an external formatter at first launch.
+            # The SDK's tiny userdata.img is only an empty template. The AVD
+            # manager normally creates a formatted 6 GiB ext4 /data disk.
+            # Reproduce that here so Android can mount /data and create dalvik-cache.
+            truncate -s 6G "$RUNNER_TEMP/userdata-ext4.img"
+            mke2fs -F -t ext4 -L userdata "$RUNNER_TEMP/userdata-ext4.img" >/dev/null
+            qemu-img convert -p -f raw -O qcow2 -c "$RUNNER_TEMP/userdata-ext4.img" userdata.qcow2
+            rm -f "$RUNNER_TEMP/userdata-ext4.img"
+
+            # Likewise, Android Emulator creates cache.img as a formatted ext4 disk.
+            truncate -s 64M "$RUNNER_TEMP/cache-ext4.img"
+            mke2fs -F -t ext4 -L cache "$RUNNER_TEMP/cache-ext4.img" >/dev/null
+            qemu-img convert -p -f raw -O qcow2 -c "$RUNNER_TEMP/cache-ext4.img" cache.qcow2
+            rm -f "$RUNNER_TEMP/cache-ext4.img"
+
+            # The small encryption-key partition is backed by the original SDK image.
             qemu-img create -q -f qcow2 -F raw -b encryptionkey.img encryptionkey.qcow2 18M
-            qemu-img create -q -f qcow2 -F raw -b userdata.img userdata.qcow2 2G
-            qemu-img create -q -f qcow2 cache.qcow2 64M
             {
               echo "Guest OS: Android 11"
               echo "API level: 30"
@@ -178,7 +189,7 @@ jobs:
               echo "Vendor disk: vendor.img (raw)"
               echo "The system disk is converted from the official SDK image without guest filesystem changes."
             } > IMAGE-INFO.txt
-            sha256sum system.qcow2 kernel-ranchu ramdisk.img vendor.img encryptionkey.img encryptionkey.qcow2 userdata.img userdata.qcow2 cache.qcow2 VerifiedBootParams.textproto build.prop IMAGE-INFO.txt > SHA256SUMS.txt
+            sha256sum system.qcow2 kernel-ranchu ramdisk.img vendor.img encryptionkey.img encryptionkey.qcow2 userdata.qcow2 cache.qcow2 VerifiedBootParams.textproto build.prop IMAGE-INFO.txt > SHA256SUMS.txt
             zip -0 -r "$RUNNER_TEMP/Android11-AOSP-ARM64-QEMU-guest.zip" .
           )
           ls -lh "$RUNNER_TEMP/Android11-AOSP-ARM64-QEMU-guest.zip" "$OUT/system.qcow2"
