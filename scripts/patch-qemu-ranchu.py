@@ -275,8 +275,8 @@ void ranchu_fdt_setup(void *fdt)
     qemu_fdt_setprop_string(fdt, "/", "compatible", "ranchu");
     qemu_fdt_setprop_string(fdt, "/", "model", "Android Ranchu virtual board");
 
-    qemu_fdt_add_subnode(fdt, "/firmware");
-    qemu_fdt_add_subnode(fdt, "/firmware/android");
+    qemu_fdt_add_path(fdt, "/firmware");
+    qemu_fdt_add_path(fdt, "/firmware/android");
     qemu_fdt_setprop_string(fdt, "/firmware/android", "compatible",
                              "android,firmware");
     qemu_fdt_setprop_string(fdt, "/firmware/android", "hardware", "ranchu");
@@ -297,7 +297,7 @@ void ranchu_create_devices(VirtMachineState *vms)
         void *fdt = MACHINE(vms)->fdt;
 
         sysbus_create_simple(node->qdev_type, node->base, irq);
-        qemu_fdt_add_subnode(fdt, path);
+        qemu_fdt_add_path(fdt, path);
         qemu_fdt_setprop(fdt, path, "compatible", node->compatible,
                          node->compatible_size);
         qemu_fdt_setprop_sized_cells(fdt, path, "reg",
