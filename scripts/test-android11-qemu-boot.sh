@@ -10,6 +10,11 @@ if [[ -z "$QEMU_BIN" || ! -x "$QEMU_BIN" ]]; then
   echo "QEMU_BIN precisa apontar para qemu-system-aarch64 executável." >&2
   exit 2
 fi
+QEMU_IMG="${QEMU_IMG:-${QEMU_BIN%/*}/qemu-img}"
+if [[ ! -x "$QEMU_IMG" ]]; then
+  echo "qemu-img não foi compilado junto com o QEMU; caminho esperado: $QEMU_IMG" >&2
+  exit 2
+fi
 if [[ -z "$IMAGE_DIR" || ! -d "$IMAGE_DIR" ]]; then
   echo "ANDROID11_IMAGE_DIR precisa apontar para a imagem SDK Android 11 ARM64." >&2
   exit 2
@@ -26,29 +31,19 @@ done
 grep -Eq '^ro.build.version.release=11$' "$IMAGE_DIR/build.prop"
 grep -Eq '^ro.build.version.sdk=30$' "$IMAGE_DIR/build.prop"
 
-# Use writable copies of the SDK templates. The source image remains immutable.
-prepare_disk() {
-  local name="$1" fallback_size="$2" source="$IMAGE_DIR/$1.img" target="$OUT_DIR/$1.img"
-  if [[ -s "$source" ]]; then
-    cp "$source" "$target"
+# Match the Android Emulator disk layout: immutable system/vendor partitions and
+# writable qcow2 overlays for the small SDK userdata/encryption templates.
+create_overlay() {
+  local base="$1" target="$2" virtual_size="$3"
+  if [[ -s "$base" ]]; then
+    "$QEMU_IMG" create -q -f qcow2 -F raw -b "$base" "$target" "$virtual_size"
   else
-    truncate -s "$fallback_size" "$target"
-    if [[ "$name" == "userdata" || "$name" == "cache" ]]; then
-      MKFS="$(command -v mke2fs || true)"
-      if [[ -z "$MKFS" && -x "$(brew --prefix e2fsprogs)/sbin/mke2fs" ]]; then
-        MKFS="$(brew --prefix e2fsprogs)/sbin/mke2fs"
-      fi
-      if [[ -z "$MKFS" ]]; then
-        echo "mke2fs não encontrado para preparar $name.img." >&2
-        exit 2
-      fi
-      "$MKFS" -F -t ext4 -L "$name" "$target" >/dev/null
-    fi
+    "$QEMU_IMG" create -q -f qcow2 "$target" "$virtual_size"
   fi
 }
-prepare_disk encryptionkey 16M
-prepare_disk userdata 2G
-prepare_disk cache 64M
+create_overlay "$IMAGE_DIR/encryptionkey.img" "$OUT_DIR/encryptionkey.img.qcow2" 18M
+create_overlay "$IMAGE_DIR/userdata.img" "$OUT_DIR/userdata-qemu.img.qcow2" 2G
+create_overlay "" "$OUT_DIR/cache.img.qcow2" 64M
 
 BOOT_LOG="$OUT_DIR/android11-qemu-serial.log"
 HOST_LOG="$OUT_DIR/android11-qemu-host.log"
@@ -70,11 +65,11 @@ echo "Iniciando Android 11 ARM64 com QEMU 11.1.3 em TCG multithread."
   -initrd "$IMAGE_DIR/ramdisk.img" \
   -drive "if=none,index=0,id=vendor,file=$IMAGE_DIR/vendor.img,format=raw,readonly=on" \
   -device virtio-blk-device,drive=vendor \
-  -drive "if=none,index=1,id=encrypt,file=$OUT_DIR/encryptionkey.img,format=raw" \
+  -drive "if=none,index=1,id=encrypt,file=$OUT_DIR/encryptionkey.img.qcow2,format=qcow2" \
   -device virtio-blk-device,drive=encrypt \
-  -drive "if=none,index=2,id=userdata,file=$OUT_DIR/userdata.img,format=raw" \
+  -drive "if=none,index=2,id=userdata,file=$OUT_DIR/userdata-qemu.img.qcow2,format=qcow2" \
   -device virtio-blk-device,drive=userdata \
-  -drive "if=none,index=3,id=cache,file=$OUT_DIR/cache.img,format=raw" \
+  -drive "if=none,index=3,id=cache,file=$OUT_DIR/cache.img.qcow2,format=qcow2" \
   -device virtio-blk-device,drive=cache \
   -drive "if=none,index=4,id=system,file=$IMAGE_DIR/system.img,format=raw,readonly=on" \
   -device virtio-blk-device,drive=system \
@@ -112,6 +107,7 @@ done
 
 {
   echo "QEMU_VERSION=$("$QEMU_BIN" --version | head -1)"
+  echo "QEMU_IMG_VERSION=$("$QEMU_IMG" --version | head -1)"
   echo "ANDROID_RELEASE=11"
   echo "ANDROID_API=30"
   echo "GUEST_ABI=arm64-v8a"
