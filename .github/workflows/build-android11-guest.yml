@@ -1,19 +1,28 @@
-name: Build Android 11 ARM64 phone guest (Cuttlefish)
+name: Build Android 11 ARM64 guest for QEMU
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - android-11.0.0
+    paths:
+      - ".github/workflows/build-android11-guest.yml"
+      - "default.xml"
+      - "remove.xml"
+      - "aosp-device.mk"
 
 permissions:
   contents: read
 
 concurrency:
-  group: android11-cuttlefish-guest
+  group: android11-arm64-qemu-guest
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Build AOSP Android 11 Cuttlefish ARM64 phone image
-    # A full AOSP phone image does not fit on a standard GitHub-hosted runner.
+    name: Build AOSP Android 11 ARM64 emulator guest
+    # A full AOSP build requires a persistent Linux x86_64 machine with
+    # substantial RAM and disk. Do not send this job to a small hosted runner.
     runs-on: [self-hosted, linux, x64, aosp-builder]
     timeout-minutes: 1440
     steps:
@@ -21,6 +30,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Check AOSP build host capacity
+        shell: bash
         run: |
           set -euo pipefail
           MEM_KB="$(awk '/MemTotal/ {print $2}' /proc/meminfo)"
@@ -29,11 +39,12 @@ jobs:
           echo "RAM detectada: ${MEM_GB} GiB"
           echo "Espaço livre em HOME: ${DISK_GB} GiB"
           if [ "$MEM_GB" -lt 64 ] || [ "$DISK_GB" -lt 400 ]; then
-            echo "O runner precisa de pelo menos 64 GiB RAM e 400 GiB livres para AOSP."
+            echo "O runner precisa de pelo menos 64 GiB RAM e 400 GiB livres para compilar o AOSP Android 11." >&2
             exit 1
           fi
 
       - name: Install packages and Repo launcher
+        shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update
@@ -41,11 +52,13 @@ jobs:
             zlib1g-dev libc6-dev-i386 x11proto-core-dev libx11-dev lib32z1-dev \
             libgl1-mesa-dev libxml2-utils xsltproc unzip fontconfig python3 rsync
           mkdir -p "$HOME/bin"
-          curl --fail --location --retry 4 https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          curl --fail --location --retry 4 \
+            https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
           chmod a+x "$HOME/bin/repo"
           echo "$HOME/bin" >> "$GITHUB_PATH"
 
-      - name: Sync Android 11 AOSP and Cuttlefish source (reuse previous checkout)
+      - name: Sync Android 11 source
+        shell: bash
         run: |
           set -euo pipefail
           AOSP_DIR="$HOME/aosp/android11"
@@ -58,65 +71,115 @@ jobs:
           fi
           repo sync -j8 -f --force-sync --no-clone-bundle --no-tags
 
-      - name: Build full Android 11 Cuttlefish ARM64 phone image
+      - name: Build AOSP Android 11 ARM64 emulator system
+        shell: bash
         run: |
           set -euo pipefail
           AOSP_DIR="$HOME/aosp/android11"
           cd "$AOSP_DIR"
-          test -f device/google/cuttlefish/AndroidProducts.mk
-          test -f device/google/cuttlefish_kernel/5.4-arm64/kernel-5.4
           source build/envsetup.sh
-          lunch aosp_cf_arm64_phone-userdebug
+          lunch aosp_arm64-userdebug
           JOBS="$(nproc)"
           if [ "$JOBS" -gt 16 ]; then JOBS=16; fi
-          m -j"$JOBS" dist
+          echo "Compilando aosp_arm64-userdebug com $JOBS tarefas."
+          m -j"$JOBS"
 
-      - name: Package Cuttlefish Android 11 guest and host references
+      - name: Package Android 11 ARM64 guest images
+        shell: bash
         run: |
           set -euo pipefail
           AOSP_DIR="$HOME/aosp/android11"
-          DIST="$AOSP_DIR/out/dist"
-          PRODUCT="$AOSP_DIR/out/target/product/vsoc_arm64"
-          PACKAGE="$RUNNER_TEMP/android11-cuttlefish-arm64-phone"
-          mkdir -p "$PACKAGE/device-images" "$PACKAGE/host-tools"
+          PRODUCT="$AOSP_DIR/out/target/product/generic_arm64"
+          PACKAGE="$RUNNER_TEMP/android11-aosp-arm64-qemu"
+          mkdir -p "$PACKAGE"
 
-          shopt -s nullglob
-          IMAGE_ZIPS=("$DIST"/aosp_cf_arm64_phone-img-*.zip)
-          if [ "${#IMAGE_ZIPS[@]}" -eq 0 ]; then
-            echo "AOSP não gerou o pacote aosp_cf_arm64_phone-img-*.zip." >&2
-            find "$DIST" -maxdepth 1 -type f -printf '%f\n' | head -100 || true
+          for required in system.img vendor.img ramdisk.img; do
+            if [ ! -s "$PRODUCT/$required" ]; then
+              echo "Imagem obrigatória não foi gerada: $PRODUCT/$required" >&2
+              find "$PRODUCT" -maxdepth 1 -type f -printf '%f\n' | sort | head -100 || true
+              exit 1
+            fi
+          done
+
+          KERNEL=""
+          for candidate in "$PRODUCT/kernel-ranchu" "$PRODUCT/kernel-qemu2" "$PRODUCT/kernel"; do
+            if [ -s "$candidate" ]; then KERNEL="$candidate"; break; fi
+          done
+          if [ -z "$KERNEL" ]; then
+            echo "Kernel ARM64 Ranchu/QEMU não foi encontrado na saída do AOSP." >&2
+            find "$PRODUCT" -maxdepth 2 -type f -iname '*kernel*' -print >&2 || true
             exit 1
           fi
-          cp "${IMAGE_ZIPS[@]}" "$PACKAGE/device-images/"
-          if [ -s "$DIST/cvd-host_package.tar.gz" ]; then
-            cp "$DIST/cvd-host_package.tar.gz" "$PACKAGE/host-tools/"
+          cp "$KERNEL" "$PACKAGE/kernel-ranchu"
+          cp "$PRODUCT/ramdisk.img" "$PACKAGE/ramdisk.img"
+
+          SIMG2IMG="$AOSP_DIR/out/host/linux-x86/bin/simg2img"
+          if [ ! -x "$SIMG2IMG" ]; then
+            SIMG2IMG="$(command -v simg2img || true)"
           fi
-          if [ -d "$PRODUCT" ]; then
-            find "$PRODUCT" -maxdepth 1 -type f \
-              \( -name '*.img' -o -name 'kernel*' -o -name '*.dtb' -o -name '*.prop' \) \
-              -exec cp -t "$PACKAGE/device-images/" {} +
+          if [ -z "$SIMG2IMG" ] || [ ! -x "$SIMG2IMG" ]; then
+            echo "simg2img não está disponível para converter partições Android sparse." >&2
+            exit 1
           fi
 
-          cat > "$PACKAGE/README.txt" <<'EOF'
-          Android 11 AOSP Cuttlefish ARM64 phone guest.
-          Product target: aosp_cf_arm64_phone-userdebug
-          Product device: vsoc_arm64
+          python3 - "$PRODUCT" "$PACKAGE" "$SIMG2IMG" <<'PY'
+          from pathlib import Path
+          import shutil
+          import struct
+          import subprocess
+          import sys
+
+          product = Path(sys.argv[1])
+          package = Path(sys.argv[2])
+          simg2img = sys.argv[3]
+          required = {"system.img", "vendor.img", "ramdisk.img"}
+          for src in sorted(product.glob("*.img")):
+              if src.name == "ramdisk.img":
+                  continue
+              if src.name not in required and src.stat().st_size == 0:
+                  continue
+              dst = package / (src.stem + ".raw")
+              with src.open("rb") as f:
+                  magic = f.read(4)
+              if len(magic) == 4 and struct.unpack("<I", magic)[0] == 0xED26FF3A:
+                  subprocess.run([simg2img, str(src), str(dst)], check=True)
+              else:
+                  shutil.copy2(src, dst)
+              if not dst.is_file() or dst.stat().st_size == 0:
+                  raise SystemExit(f"Partição convertida vazia: {dst}")
+          PY
+
+          test -s "$PACKAGE/kernel-ranchu"
+          test -s "$PACKAGE/ramdisk.img"
+          test -s "$PACKAGE/system.raw"
+          test -s "$PACKAGE/vendor.raw"
+
+          cat > "$PACKAGE/BUILD-INFO.txt" <<'EOF'
+          AOSP Android 11 ARM64 emulator guest image.
+          Product: aosp_arm64-userdebug
+          Product device: generic_arm64
           Source manifest: 768ull/aosp-android, branch android-11.0.0
           AOSP release tag: android-11.0.0_r8
-          This image contains the Android phone UI/system. It is not yet proven to boot
-          with the QubeVM upstream-QEMU machine profile; boot arguments and virtio
-          device compatibility must be validated before treating it as a ready VM.
+          Kernel: kernel-ranchu (renamed from the AOSP QEMU/Ranchu kernel output)
+          Partitions: raw images converted from Android sparse format when necessary.
+          
+          IMPORTANT:
+          This is the guest image package, not an APK.
+          A QEMU boot profile and a successful boot test in the Android app are
+          still required before publishing an APK that claims to boot Android 11.
           EOF
-          cd "$PACKAGE"
-          find . -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
-          cd "$RUNNER_TEMP"
-          zip -0 -r android11-cuttlefish-arm64-phone.zip android11-cuttlefish-arm64-phone
 
-      - name: Upload Android 11 Cuttlefish ARM64 phone guest
+          cd "$PACKAGE"
+          find . -maxdepth 1 -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          cd "$RUNNER_TEMP"
+          zip -0 -r android11-aosp-arm64-qemu-guest.zip android11-aosp-arm64-qemu
+          test -s "$RUNNER_TEMP/android11-aosp-arm64-qemu-guest.zip"
+
+      - name: Upload Android 11 ARM64 guest image package
         uses: actions/upload-artifact@v4
         with:
-          name: android11-cuttlefish-arm64-phone
-          path: ${{ runner.temp }}/android11-cuttlefish-arm64-phone.zip
+          name: android11-aosp-arm64-qemu-guest
+          path: ${{ runner.temp }}/android11-aosp-arm64-qemu-guest.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
