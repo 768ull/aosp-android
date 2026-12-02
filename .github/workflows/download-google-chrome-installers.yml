@@ -1,0 +1,106 @@
+name: Download Google Chrome — Windows and Linux
+run-name: "Google Chrome oficial — instaladores completos"
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - android-11.0.0
+    paths:
+      - ".github/workflows/download-google-chrome-installers.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Download official Chrome for Windows x64
+    runs-on: windows-2025
+    steps:
+      - name: Download and verify official Google Chrome MSI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $Out = Join-Path $env:RUNNER_TEMP "chrome-windows"
+          New-Item -ItemType Directory -Force -Path $Out | Out-Null
+          $Installer = Join-Path $Out "GoogleChromeStandaloneEnterprise64.msi"
+          $Url = "https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi"
+
+          Invoke-WebRequest -Uri $Url -OutFile $Installer
+          if (-not (Test-Path $Installer) -or (Get-Item $Installer).Length -lt 50MB) {
+            throw "O instalador MSI do Chrome está ausente ou incompleto."
+          }
+
+          $Signature = Get-AuthenticodeSignature -FilePath $Installer
+          if ($Signature.Status -ne "Valid" -or $Signature.SignerCertificate.Subject -notmatch "Google") {
+            throw "A assinatura Authenticode do instalador não é válida ou não pertence ao Google."
+          }
+
+          $Version = (Get-Item $Installer).VersionInfo.ProductVersion
+          $Hash = (Get-FileHash -Path $Installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          @(
+            "Product=Google Chrome"
+            "Platform=Windows x64"
+            "Package=Standalone Enterprise MSI (offline installer)"
+            "ProductVersion=$Version"
+            "Source=$Url"
+            "SHA256=$Hash"
+            "Authenticode=$($Signature.Status)"
+            "Signer=$($Signature.SignerCertificate.Subject)"
+          ) | Set-Content -Path (Join-Path $Out "INSTALLER-INFO.txt") -Encoding utf8
+
+          Write-Host "Chrome Windows x64: $Version"
+          Write-Host "SHA-256: $Hash"
+
+      - name: Publish Windows installer as separate download
+        uses: actions/upload-artifact@v4
+        with:
+          name: Google-Chrome-Windows-x64-Offline-MSI
+          path: ${{ runner.temp }}/chrome-windows/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+  linux:
+    name: Download official Chrome for Linux x86_64
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download and verify official Google Chrome DEB
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/chrome-linux"
+          mkdir -p "$OUT"
+          URL="https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
+          FILE="$OUT/google-chrome-stable_current_amd64.deb"
+
+          curl --fail --location --retry 5 --retry-all-errors "$URL" --output "$FILE"
+          test -s "$FILE"
+          test "$(dpkg-deb --field "$FILE" Package)" = "google-chrome-stable"
+          VERSION="$(dpkg-deb --field "$FILE" Version)"
+          ARCH="$(dpkg-deb --field "$FILE" Architecture)"
+          test "$ARCH" = "amd64"
+          SHA256="$(sha256sum "$FILE" | cut -d ' ' -f 1)"
+
+          cat > "$OUT/INSTALLER-INFO.txt" <<EOF
+          Product=Google Chrome
+          Platform=Linux x86_64 (Debian/Ubuntu)
+          Package=Official standalone DEB package
+          ProductVersion=$VERSION
+          Architecture=$ARCH
+          Source=$URL
+          SHA256=$SHA256
+          PackageValidation=dpkg-deb metadata verified
+          EOF
+
+          echo "Chrome Linux x86_64: $VERSION"
+          echo "SHA-256: $SHA256"
+
+      - name: Publish Linux installer as separate download
+        uses: actions/upload-artifact@v4
+        with:
+          name: Google-Chrome-Linux-x64-Offline-DEB
+          path: ${{ runner.temp }}/chrome-linux/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
