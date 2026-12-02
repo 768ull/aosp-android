@@ -3,6 +3,13 @@ run-name: "QEMU 11.1.3 — auditoria Ranchu (execução #${{ github.run_number }
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - android-11.0.0
+    paths:
+      - ".github/workflows/test-android11-qemu-boot.yml"
+      - "scripts/test-android11-qemu-boot.sh"
+      - "scripts/build-qemu-engine.sh"
 
 permissions:
   actions: read
@@ -156,7 +163,7 @@ jobs:
         shell: bash
         run: bash -n scripts/test-android11-qemu-boot.sh
 
-      - name: Boot Android 11 with native QEMU and software TCG
+      - name: Audit Ranchu devices and boot only when supported
         shell: bash
         timeout-minutes: 55
         env:
