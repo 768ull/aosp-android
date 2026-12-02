@@ -9,6 +9,7 @@ on:
       - ".github/workflows/build-android11-vm-apk.yml"
       - ".gitmodules"
       - "scripts/build-qemu-engine.sh"
+      - "scripts/patch-qemu-ranchu.py"
       - "scripts/prepare-android11-vm.py"
       - "overlays/**"
       - "README-ANDROID11-VM.md"
