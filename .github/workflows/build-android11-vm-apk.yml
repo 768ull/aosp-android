@@ -103,22 +103,30 @@ jobs:
 
       - name: Generate and validate QEMU Android resources
         working-directory: runtime/qubevm
+        shell: bash
         run: |
           set -euo pipefail
-          bash ./gradlew --no-daemon :qube-android-lib:syncQemuValues -PqemuVersion=11.1.3
+          SOURCE_DIR="qube-android-lib/qemu-values/11.1.3"
           RAW_DIR="qube-android-lib/src/main/res/raw"
-          test -d "$RAW_DIR"
+          test -d "$SOURCE_DIR"
+          mkdir -p "$RAW_DIR"
+          find "$RAW_DIR" -maxdepth 1 -type f -name '*.txt' -delete
+          cp "$SOURCE_DIR"/*.txt "$RAW_DIR/"
+
           RESOURCE_COUNT="$(find "$RAW_DIR" -maxdepth 1 -type f -name '*.txt' | wc -l)"
           if [[ "$RESOURCE_COUNT" -ne 18 ]]; then
             echo "Esperados 18 recursos QEMU em $RAW_DIR; encontrados: $RESOURCE_COUNT" >&2
+            find "$SOURCE_DIR" -maxdepth 1 -type f -print >&2 || true
             find "$RAW_DIR" -maxdepth 1 -type f -print >&2 || true
             exit 1
           fi
-          test -s "$RAW_DIR/common_soundcards.txt"
-          test -s "$RAW_DIR/common_nic_cards.txt"
-          test -s "$RAW_DIR/arm_cpu.txt"
-          test -s "$RAW_DIR/arm_machine_types.txt"
-          test -s "$RAW_DIR/arm_nic_cards.txt"
+          for resource in common_soundcards common_nic_cards arm_cpu arm_machine_types arm_nic_cards; do
+            test -s "$RAW_DIR/$resource.txt" || {
+              echo "Recurso obrigatório ausente ou vazio: $resource.txt" >&2
+              exit 1
+            }
+          done
+          echo "Recursos QEMU 11.1.3 copiados e validados: $RESOURCE_COUNT arquivos."
 
       - name: Build signed Android APK
         working-directory: runtime/qubevm
