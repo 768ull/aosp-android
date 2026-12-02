@@ -1,0 +1,46 @@
+name: Probe Android 11 Cuttlefish CI artifacts
+
+on:
+  push:
+    branches:
+      - android-11.0.0
+    paths:
+      - ".github/workflows/probe-android11-cuttlefish.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Inspect public Android CI latest-build endpoints for Android 11 ARM64 Cuttlefish
+        shell: bash
+        run: |
+          set -u
+          mkdir -p "$RUNNER_TEMP/cuttlefish-probe"
+          for branch in android11-release android11-qpr3-release android11-qpr3-s1-release; do
+            target="aosp_cf_arm64_phone-userdebug"
+            url="https://ci.android.com/builds/branches/$branch/$target/latest"
+            echo "===== $url ====="
+            headers="$RUNNER_TEMP/cuttlefish-probe/$branch.headers"
+            body="$RUNNER_TEMP/cuttlefish-probe/$branch.html"
+            status="$(curl --location --silent --show-error --max-time 45 --dump-header "$headers" --output "$body" --write-out '%{http_code}' "$url" || true)"
+            echo "HTTP_STATUS=$status"
+            echo "FINAL_URL=$(grep -i '^location:' "$headers" | tail -1 | tr -d '\r' || true)"
+            echo "CONTENT_TYPE=$(grep -i '^content-type:' "$headers" | tail -1 | tr -d '\r' || true)"
+            echo "--- candidate build ids / artifacts ---"
+            grep -Eio '.{0,100}(aosp_cf_arm64_phone-img|cvd-host_package|buildId|build_id|[0-9]{7,}).{0,160}' "$body" | head -40 || true
+            echo "--- body head ---"
+            head -c 1800 "$body" 2>/dev/null || true
+            echo
+          done
+      - name: Upload CI endpoint diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android11-cuttlefish-ci-probe
+          path: "${{ runner.temp }}/cuttlefish-probe/"
+          if-no-files-found: warn
+          retention-days: 7
