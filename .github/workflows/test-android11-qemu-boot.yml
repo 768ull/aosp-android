@@ -158,6 +158,10 @@ jobs:
           echo "QEMU_BIN=$QEMU_BIN" >> "$GITHUB_ENV"
           echo "QEMU_IMG=$QEMU_IMG" >> "$GITHUB_ENV"
 
+      - name: Validate Android 11 QEMU boot script syntax
+        shell: bash
+        run: bash -n scripts/test-android11-qemu-boot.sh
+
       - name: Boot Android 11 with native QEMU and software TCG
         shell: bash
         timeout-minutes: 55
