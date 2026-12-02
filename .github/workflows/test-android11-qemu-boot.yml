@@ -158,6 +158,8 @@ jobs:
           grep -Eq 'virtio-blk-device|virtio-blk-pci' "$RUNNER_TEMP/android11-qemu-devices.txt"
           grep -Eq 'virtio-net-device|virtio-net-pci' "$RUNNER_TEMP/android11-qemu-devices.txt"
           grep -q 'virtio-rng-device' "$RUNNER_TEMP/android11-qemu-devices.txt"
+          grep -Fq 'virtio-serial-device' "$RUNNER_TEMP/android11-qemu-devices.txt"
+          grep -Fq 'virtconsole' "$RUNNER_TEMP/android11-qemu-devices.txt"
           for device in goldfish_fb goldfish_battery goldfish_audio goldfish-events goldfish_pipe goldfish_sync; do
             grep -Fq "$device" "$RUNNER_TEMP/android11-qemu-devices.txt" || {
               echo "Dispositivo Ranchu ausente após integração: $device" >&2
