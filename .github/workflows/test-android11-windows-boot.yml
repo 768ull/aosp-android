@@ -52,6 +52,67 @@ jobs:
           if (-not (Test-Path (Join-Path $SdkRoot "emulator\emulator.exe"))) { throw "emulator.exe não foi instalado." }
           if (-not (Test-Path (Join-Path $SdkRoot "platform-tools\adb.exe"))) { throw "adb.exe não foi instalado." }
 
+      - name: Pin Windows emulator to TCG-compatible 37.2.13
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $SdkRoot = $env:ANDROID_HOME
+          $Archive = Join-Path $env:RUNNER_TEMP "emulator-windows_x64-16740729.zip"
+          $ExtractRoot = Join-Path $env:RUNNER_TEMP "android-emulator-37.2.13"
+          $Url = "https://redirector.gvt1.com/edgedl/android/repository/emulator-windows_x64-16740729.zip"
+          $ExpectedSha256 = "625276a1d3ac6b15d00f8aad5e233e7dc3a7cb71435f97d64e3be298399e171d"
+
+          Write-Host "Baixando Android Emulator 37.2.13 para manter suporte ao TCG neste runner Windows."
+          Invoke-WebRequest -Uri $Url -OutFile $Archive
+          $ActualSha256 = (Get-FileHash -Path $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($ActualSha256 -ne $ExpectedSha256) {
+            throw "SHA-256 inválido para o Android Emulator 37.2.13: $ActualSha256"
+          }
+
+          if (Test-Path $ExtractRoot) { Remove-Item -Recurse -Force $ExtractRoot }
+          New-Item -ItemType Directory -Force -Path $ExtractRoot | Out-Null
+          Expand-Archive -Path $Archive -DestinationPath $ExtractRoot -Force
+
+          $DownloadedExe = Get-ChildItem -Path $ExtractRoot -Filter "emulator.exe" -File -Recurse |
+            Select-Object -First 1
+          if (-not $DownloadedExe) { throw "O pacote 37.2.13 não contém emulator.exe." }
+          $DownloadedEmulatorDir = Split-Path -Parent $DownloadedExe.FullName
+          $CurrentEmulatorDir = Join-Path $SdkRoot "emulator"
+          $BackupEmulatorDir = Join-Path $env:RUNNER_TEMP "android-emulator-latest-backup"
+
+          if (-not (Test-Path (Join-Path $CurrentEmulatorDir "package.xml"))) {
+            throw "package.xml do emulador instalado pelo SDK Manager não foi encontrado."
+          }
+          if (Test-Path $BackupEmulatorDir) { Remove-Item -Recurse -Force $BackupEmulatorDir }
+          Move-Item -Path $CurrentEmulatorDir -Destination $BackupEmulatorDir
+          try {
+            Move-Item -Path $DownloadedEmulatorDir -Destination $CurrentEmulatorDir
+            Copy-Item -Path (Join-Path $BackupEmulatorDir "package.xml") -Destination (Join-Path $CurrentEmulatorDir "package.xml") -Force
+
+            [xml]$Package = Get-Content -Path (Join-Path $CurrentEmulatorDir "package.xml") -Raw
+            $Revision = $Package.SelectSingleNode("//*[local-name()='revision']")
+            if (-not $Revision) { throw "Não encontrei o nó revision no package.xml do Android Emulator." }
+            foreach ($Part in @("major", "minor", "micro")) {
+              $Node = $Revision.SelectSingleNode("./*[local-name()='$Part']")
+              if (-not $Node) { throw "Campo de versão ausente no package.xml: $Part" }
+            }
+            $Revision.SelectSingleNode("./*[local-name()='major']").InnerText = "37"
+            $Revision.SelectSingleNode("./*[local-name()='minor']").InnerText = "2"
+            $Revision.SelectSingleNode("./*[local-name()='micro']").InnerText = "13"
+            $Package.Save((Join-Path $CurrentEmulatorDir "package.xml"))
+          }
+          catch {
+            if (Test-Path $CurrentEmulatorDir) { Remove-Item -Recurse -Force $CurrentEmulatorDir }
+            Move-Item -Path $BackupEmulatorDir -Destination $CurrentEmulatorDir
+            throw
+          }
+
+          $Version = (& (Join-Path $CurrentEmulatorDir "emulator.exe") -version 2>&1 | Out-String)
+          Write-Host $Version
+          if ($Version -notmatch "37\.2\.13") {
+            throw "A versão do emulador não foi fixada corretamente em 37.2.13."
+          }
+
       - name: Create AVD in the same directory used by the emulator
         shell: pwsh
         run: |
@@ -110,9 +171,12 @@ jobs:
           Write-Host ("AVDs disponíveis:" + [Environment]::NewLine + $ListedAvds)
           if ($ListedAvds -notmatch [regex]::Escape($AvdName)) { throw "O AVD $AvdName não aparece em -list-avds." }
 
-          $Arguments = @("-avd",$AvdName,"-no-window","-no-audio","-no-boot-anim","-no-snapshot","-accel","off","-gpu","swiftshader_indirect","-verbose")
-          $Process = Start-Process -FilePath $Emulator -ArgumentList $Arguments -PassThru -RedirectStandardOutput $Log -RedirectStandardError $Err
+          $Arguments = @("-avd",$AvdName,"-port","5554","-no-window","-no-audio","-no-boot-anim","-no-snapshot-load","-no-snapshot-save","-accel","off","-gpu","swiftshader_indirect","-verbose")
+          $Process = $null
+          $QemuProcessName = "qemu-system-x86_64-headless"
+          $Serial = "emulator-5554"
           try {
+            $Process = Start-Process -FilePath $Emulator -ArgumentList $Arguments -PassThru -RedirectStandardOutput $Log -RedirectStandardError $Err
             & $Adb start-server
             if ($LASTEXITCODE -ne 0) { throw "adb não iniciou." }
 
@@ -120,33 +184,43 @@ jobs:
             $Booted = $false
             while ((Get-Date) -lt $Deadline) {
               $Process.Refresh()
-              if ($Process.HasExited) {
-                Get-Content $Log -Tail 200 -ErrorAction SilentlyContinue
-                Get-Content $Err -Tail 200 -ErrorAction SilentlyContinue
-                throw "O Android Emulator encerrou antes de concluir o boot."
+              $QemuProcesses = @(Get-Process -Name $QemuProcessName -ErrorAction SilentlyContinue)
+
+              # The Android Emulator launcher and the QEMU engine are separate processes.
+              # Do not treat a launcher exit alone as a VM failure while QEMU is still alive.
+              if ($Process.HasExited -and $QemuProcesses.Count -eq 0) {
+                Write-Host "Emulator launcher exit code: $($Process.ExitCode)"
+                Get-Content $Log -Tail 250 -ErrorAction SilentlyContinue
+                Get-Content $Err -Tail 250 -ErrorAction SilentlyContinue
+                throw "O launcher e o processo QEMU encerraram antes de concluir o boot."
               }
-              $Value = (& $Adb -e shell getprop sys.boot_completed 2>$null | Out-String).Trim()
+
+              $Value = (& $Adb -s $Serial shell getprop sys.boot_completed 2>$null | Out-String).Trim()
               if ($Value -eq "1") { $Booted = $true; break }
               Start-Sleep -Seconds 5
             }
             if (-not $Booted) {
-              Get-Content $Log -Tail 250 -ErrorAction SilentlyContinue
-              Get-Content $Err -Tail 250 -ErrorAction SilentlyContinue
+              Write-Host "Processos QEMU ativos no timeout:"
+              Get-Process -Name $QemuProcessName -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, CPU
+              Get-Content $Log -Tail 300 -ErrorAction SilentlyContinue
+              Get-Content $Err -Tail 300 -ErrorAction SilentlyContinue
               throw "Android 11 x86_64 não confirmou sys.boot_completed=1 dentro do limite."
             }
 
-            $Release = (& $Adb -e shell getprop ro.build.version.release | Out-String).Trim()
-            $Api = (& $Adb -e shell getprop ro.build.version.sdk | Out-String).Trim()
-            $Abi = (& $Adb -e shell getprop ro.product.cpu.abi | Out-String).Trim()
+            $Release = (& $Adb -s $Serial shell getprop ro.build.version.release | Out-String).Trim()
+            $Api = (& $Adb -s $Serial shell getprop ro.build.version.sdk | Out-String).Trim()
+            $Abi = (& $Adb -s $Serial shell getprop ro.product.cpu.abi | Out-String).Trim()
             Write-Host "Android: $Release / API $Api / ABI $Abi"
             if ($Release -ne "11" -or $Api -ne "30" -or $Abi -notmatch "^x86_64") {
               throw "O sistema iniciado não corresponde ao Android 11 x86_64."
             }
 
-            & $Adb -e logcat -d -t 1500 | Out-File -FilePath (Join-Path $env:RUNNER_TEMP "android11-windows-logcat.txt") -Encoding utf8
+            & $Adb -s $Serial logcat -d -t 1500 | Out-File -FilePath (Join-Path $env:RUNNER_TEMP "android11-windows-logcat.txt") -Encoding utf8
             "ANDROID11_WINDOWS_X64_BOOT=passed" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           }
           finally {
+            Get-Process -Name $QemuProcessName -ErrorAction SilentlyContinue |
+              Stop-Process -Force -ErrorAction SilentlyContinue
             if ($Process -and -not $Process.HasExited) {
               Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
             }
