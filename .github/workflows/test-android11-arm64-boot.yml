@@ -18,9 +18,9 @@ concurrency:
 
 jobs:
   boot:
-    name: Boot Android 11 ARM64 with software emulation
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    name: Boot Android 11 ARM64 on Apple Silicon
+    runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -64,7 +64,7 @@ jobs:
           PACKAGE_ARCHIVE="$(find "$RUNNER_TEMP/android11-artifact" -type f -name '*.zip' -print -quit)"
           if [[ -z "$PACKAGE_ARCHIVE" ]]; then
             echo "O artifact não contém o pacote ZIP da imagem Android 11." >&2
-            find "$RUNNER_TEMP/android11-artifact" -maxdepth 5 -type f -printf '%p\n' >&2
+            find "$RUNNER_TEMP/android11-artifact" -maxdepth 5 -type f -print >&2
             exit 1
           fi
 
@@ -73,12 +73,13 @@ jobs:
           unzip -q "$PACKAGE_ARCHIVE" -d "$EXTRACT_DIR"
           rm -f "$PACKAGE_ARCHIVE"
 
-          IMAGE_DIR="$(find "$EXTRACT_DIR" -type f -name system.img -printf '%h\n' -quit)"
-          if [[ -z "$IMAGE_DIR" ]]; then
+          SYSTEM_IMAGE_PATH="$(find "$EXTRACT_DIR" -type f -name system.img -print -quit)"
+          if [[ -z "$SYSTEM_IMAGE_PATH" ]]; then
             echo "O pacote extraído não contém system.img." >&2
-            find "$EXTRACT_DIR" -maxdepth 6 -type f -printf '%p\n' >&2
+            find "$EXTRACT_DIR" -maxdepth 6 -type f -print >&2
             exit 1
           fi
+          IMAGE_DIR="$(dirname "$SYSTEM_IMAGE_PATH")"
           for file in kernel-ranchu ramdisk.img system.img vendor.img package.xml; do
             if [[ ! -s "$IMAGE_DIR/$file" ]]; then
               echo "Arquivo obrigatório ausente ou vazio: $file" >&2
@@ -92,7 +93,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDK_ROOT="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+          HOST_ARCH="$(uname -m)"
+          echo "Runner architecture: $HOST_ARCH"
+          if [[ "$HOST_ARCH" != "arm64" ]]; then
+            echo "Este teste exige um runner Apple Silicon ARM64." >&2
+            exit 1
+          fi
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 4 -type f -name sdkmanager -print -quit)"
           if [[ -z "$SDKMANAGER" || ! -x "$SDKMANAGER" ]]; then
             echo "sdkmanager não foi encontrado." >&2
@@ -118,7 +125,7 @@ jobs:
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           DEST="$SDK_ROOT/system-images/android-30/default/arm64-v8a"
           mkdir -p "$DEST"
-          cp -a "$ANDROID11_IMAGE_DIR/." "$DEST/"
+          cp -R "$ANDROID11_IMAGE_DIR/." "$DEST/"
           test -s "$DEST/system.img"
           test -s "$DEST/kernel-ranchu"
           AVDMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 4 -type f -name avdmanager -print -quit)"
@@ -137,11 +144,10 @@ jobs:
 
       - name: Cold boot Android 11 using software emulation and verify system
         shell: bash
-        timeout-minutes: 100
+        timeout-minutes: 35
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          export ANDROID_I_WANT_MY_TCG=yes
           export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$RUNNER_TEMP/android11-avd}"
           LOG="$RUNNER_TEMP/android11-emulator-boot.log"
           "$SDK_ROOT/emulator/emulator" \
@@ -150,7 +156,7 @@ jobs:
             -no-audio \
             -no-boot-anim \
             -no-snapshot \
-            -accel off \
+            -accel auto \
             -gpu swiftshader_indirect \
             -verbose > "$LOG" 2>&1 &
           EMULATOR_PID=$!
