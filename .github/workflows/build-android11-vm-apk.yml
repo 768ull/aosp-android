@@ -138,6 +138,43 @@ jobs:
         run: |
           bash ./gradlew --no-daemon --stacktrace :qube-android-app:assembleRelease -PuseVenus=false -PqemuVersion=11.1.3
 
+      - name: Apply APK signatures explicitly (V1, V2, V3 and V4)
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          OUTPUT_DIR="runtime/qubevm/qube-android-app/build/outputs/apk/release"
+          APK="$(find "$OUTPUT_DIR" -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$APK"
+          test -s "$APK"
+          test -s "${ANDROID_KEYSTORE_FILE:-}"
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          test -n "$ANDROID_KEY_PASSWORD"
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          APKSIGNER="$SDK_ROOT/build-tools/36.0.0/apksigner"
+          test -x "$APKSIGNER"
+
+          # Re-sign the Gradle output with all schemes forced on. apksigner
+          # replaces the previous signatures and recreates the V4 .idsig file.
+          rm -f "${APK}.idsig"
+          "$APKSIGNER" sign \
+            --ks "$ANDROID_KEYSTORE_FILE" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --key-pass env:ANDROID_KEY_PASSWORD \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --v4-signing-enabled true \
+            "$APK"
+          test -s "$APK"
+          test -s "${APK}.idsig"
+
       - name: Verify APK signatures V1, V2, V3 and V4
         shell: bash
         run: |
@@ -147,10 +184,10 @@ jobs:
           test -n "$APK"
           test -s "$APK"
           IDSIG="${APK}.idsig"
-          if [[ ! -s "$IDSIG" ]]; then
+          test -s "$IDSIG" || {
             echo "Assinatura V4 ausente: arquivo .apk.idsig não foi gerado." >&2
             exit 1
-          fi
+          }
 
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           APKSIGNER="$SDK_ROOT/build-tools/36.0.0/apksigner"
@@ -164,6 +201,7 @@ jobs:
           grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" "$REPORT"
           grep -Fq "Verified using v3 scheme (APK Signature Scheme v3): true" "$REPORT"
           grep -Fq "Verified using v4 scheme (APK Signature Scheme v4): true" "$REPORT"
+          grep -Fq "Signer #1 certificate SHA-256 digest: 00489f27fff534fea6681c36edf684e3eed97531c92ea562bea4fa727c6d46aa" "$REPORT"
 
           echo "APK=$APK" >> "$GITHUB_ENV"
           echo "IDSIG=$IDSIG" >> "$GITHUB_ENV"
