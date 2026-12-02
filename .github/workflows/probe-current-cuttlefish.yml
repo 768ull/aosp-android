@@ -1,0 +1,35 @@
+name: Probe current ARM64 Cuttlefish CI endpoint
+on:
+  push:
+    branches:
+      - android-11.0.0
+    paths:
+      - ".github/workflows/probe-current-cuttlefish.yml"
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Resolve current Cuttlefish ARM64 build endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="https://ci.android.com/builds/branches/aosp-android-latest-release/aosp_cf_arm64_only_phone-userdebug/latest"
+          curl --fail --location --silent --show-error --max-time 60 -D "$RUNNER_TEMP/headers.txt" "$URL" -o "$RUNNER_TEMP/body.html"
+          echo "HTTP response headers:"
+          cat "$RUNNER_TEMP/headers.txt"
+          echo "Artifact/build references in returned HTML:"
+          grep -Eio '.{0,120}(aosp_cf_arm64_only_phone-img|cvd-host_package|buildId|build_id|[0-9]{7,}).{0,180}' "$RUNNER_TEMP/body.html" | head -60 || true
+          echo "Page title and initial response:"
+          head -c 3000 "$RUNNER_TEMP/body.html"
+      - name: Upload endpoint response
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: current-cuttlefish-ci-endpoint
+          path: |
+            ${{ runner.temp }}/headers.txt
+            ${{ runner.temp }}/body.html
+          if-no-files-found: warn
+          retention-days: 3
