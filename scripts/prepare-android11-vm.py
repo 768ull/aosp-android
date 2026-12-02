@@ -33,7 +33,7 @@ if root_gradle.count(maven_central_line) != 2:
     raise SystemExit("Esperava duas declarações mavenCentral() no build.gradle raiz.")
 root_gradle = root_gradle.replace(
     maven_central_line,
-    '        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }\\n'
+    '        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }\n'
     + maven_central_line,
 )
 root_gradle_file.write_text(root_gradle, encoding="utf-8")
