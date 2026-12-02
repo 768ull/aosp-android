@@ -33,7 +33,7 @@ if [[ ! -s "$SYSTEM_IMAGE" ]]; then
   SYSTEM_FORMAT="raw"
 fi
 
-for file in kernel-ranchu ramdisk.img vendor.img encryptionkey.img userdata.img build.prop; do
+for file in kernel-ranchu ramdisk.img vendor.img encryptionkey.img userdata.qcow2 cache.qcow2 build.prop; do
   if [[ ! -s "$IMAGE_DIR/$file" ]]; then
     echo "Arquivo obrigatório ausente: $file" >&2
     find "$IMAGE_DIR" -maxdepth 1 -type f -print >&2 || true
@@ -48,25 +48,10 @@ fi
 grep -Eq '^ro.build.version.release=11$' "$IMAGE_DIR/build.prop"
 grep -Eq '^ro.build.version.sdk=30$' "$IMAGE_DIR/build.prop"
 
-# Prefer the pre-created writable overlays in the compact guest package.
-# The RAW fallback creates private overlays with absolute backing paths.
+# The payload contains pre-formatted ext4 QCOW2 data/cache disks.
 ENCRYPT_IMAGE="$IMAGE_DIR/encryptionkey.qcow2"
-if [[ ! -s "$ENCRYPT_IMAGE" ]]; then
-  ENCRYPT_IMAGE="$OUT_DIR/encryptionkey.qcow2"
-  "$QEMU_IMG" create -q -f qcow2 -F raw -b "$IMAGE_DIR/encryptionkey.img" "$ENCRYPT_IMAGE" 18M
-fi
-
 USERDATA_IMAGE="$IMAGE_DIR/userdata.qcow2"
-if [[ ! -s "$USERDATA_IMAGE" ]]; then
-  USERDATA_IMAGE="$OUT_DIR/userdata.qcow2"
-  "$QEMU_IMG" create -q -f qcow2 -F raw -b "$IMAGE_DIR/userdata.img" "$USERDATA_IMAGE" 2G
-fi
-
 CACHE_IMAGE="$IMAGE_DIR/cache.qcow2"
-if [[ ! -s "$CACHE_IMAGE" ]]; then
-  CACHE_IMAGE="$OUT_DIR/cache.qcow2"
-  "$QEMU_IMG" create -q -f qcow2 "$CACHE_IMAGE" 64M
-fi
 
 VBMETA_ARGS=""
 if [[ -s "$IMAGE_DIR/VerifiedBootParams.textproto" ]]; then
@@ -95,8 +80,10 @@ if [[ -n "$VBMETA_ARGS" ]]; then
   APPEND="$APPEND $VBMETA_ARGS"
 fi
 
-echo "QEMU: $("$QEMU_BIN" --version | head -1)"
-echo "QEMU_IMG: $("$QEMU_IMG" --version | head -1)"
+QEMU_VERSION="$("$QEMU_BIN" --version | head -1)"
+QEMU_IMG_VERSION="$("$QEMU_IMG" --version | head -1)"
+echo "QEMU: $QEMU_VERSION"
+echo "QEMU_IMG: $QEMU_IMG_VERSION"
 echo "Imagem: $IMAGE_DIR"
 echo "Disco de sistema: $SYSTEM_IMAGE ($SYSTEM_FORMAT)"
 echo "Iniciando Android 11 ARM64 com QEMU 11.1.3 em TCG multithread."
@@ -157,8 +144,8 @@ while (( SECONDS < DEADLINE )); do
 done
 
 {
-  echo "QEMU_VERSION=$("$QEMU_BIN" --version | head -1)"
-  echo "QEMU_IMG_VERSION=$("$QEMU_IMG" --version | head -1)"
+  echo "QEMU_VERSION=$QEMU_VERSION"
+  echo "QEMU_IMG_VERSION=$QEMU_IMG_VERSION"
   echo "ANDROID_RELEASE=11"
   echo "ANDROID_API=30"
   echo "GUEST_ABI=arm64-v8a"
