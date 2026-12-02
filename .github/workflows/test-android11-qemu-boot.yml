@@ -82,9 +82,13 @@ jobs:
             exit 1
           fi
           unzip -q "$PACKAGE" -d "$RUNNER_TEMP/android11-image"
-          SYSTEM_IMAGE="$(find "$RUNNER_TEMP/android11-image" -type f -name system.img -print -quit)"
+          SYSTEM_IMAGE="$(find "$RUNNER_TEMP/android11-image" -type f \( -name system.qcow2 -o -name system.img \) -print -quit)"
           test -n "$SYSTEM_IMAGE"
           IMAGE_DIR="$(dirname "$SYSTEM_IMAGE")"
+          test -s "$IMAGE_DIR/kernel-ranchu"
+          test -s "$IMAGE_DIR/ramdisk.img"
+          test -s "$IMAGE_DIR/vendor.img"
+          test -s "$SYSTEM_IMAGE"
           echo "ANDROID11_IMAGE_DIR=$IMAGE_DIR" >> "$GITHUB_ENV"
           du -h "$IMAGE_DIR"/* 2>/dev/null | sort -h | tail -25
 
