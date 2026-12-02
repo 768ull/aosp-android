@@ -163,6 +163,11 @@ jobs:
           done
           (
             cd "$OUT"
+            # Pre-create writable guest overlays so the Android app does not need
+            # to ship qemu-img or depend on an external formatter at first launch.
+            qemu-img create -q -f qcow2 -F raw -b encryptionkey.img encryptionkey.qcow2 18M
+            qemu-img create -q -f qcow2 -F raw -b userdata.img userdata.qcow2 2G
+            qemu-img create -q -f qcow2 cache.qcow2 64M
             {
               echo "Guest OS: Android 11"
               echo "API level: 30"
@@ -173,7 +178,7 @@ jobs:
               echo "Vendor disk: vendor.img (raw)"
               echo "The system disk is converted from the official SDK image without guest filesystem changes."
             } > IMAGE-INFO.txt
-            sha256sum system.qcow2 kernel-ranchu ramdisk.img vendor.img encryptionkey.img userdata.img VerifiedBootParams.textproto build.prop IMAGE-INFO.txt > SHA256SUMS.txt
+            sha256sum system.qcow2 kernel-ranchu ramdisk.img vendor.img encryptionkey.img encryptionkey.qcow2 userdata.img userdata.qcow2 cache.qcow2 VerifiedBootParams.textproto build.prop IMAGE-INFO.txt > SHA256SUMS.txt
             zip -0 -r "$RUNNER_TEMP/Android11-AOSP-ARM64-QEMU-guest.zip" .
           )
           ls -lh "$RUNNER_TEMP/Android11-AOSP-ARM64-QEMU-guest.zip" "$OUT/system.qcow2"
