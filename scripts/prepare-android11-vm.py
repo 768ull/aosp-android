@@ -13,6 +13,7 @@ manifest_file = app / "src/main/AndroidManifest.xml"
 strings_file = lib / "src/main/res/values/strings.xml"
 activity_file = app / "src/main/java/com/qubevm/main/QubeEmuActivity.java"
 application_file = lib / "src/main/java/com/max2idea/android/qube/main/QubeApplication.java"
+root_gradle_file = root / "runtime/qubevm/build.gradle"
 
 def replace_once(text: str, old: str, new: str, label: str) -> str:
     count = text.count(old)
@@ -20,8 +21,22 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
         raise SystemExit(f"Esperava encontrar {label} exatamente uma vez; encontrei {count}.")
     return text.replace(old, new, 1)
 
-if not all(path.is_file() for path in (gradle_file, lib_gradle_file, manifest_file, strings_file, activity_file, application_file)):
+if not all(path.is_file() for path in (gradle_file, lib_gradle_file, manifest_file, strings_file, activity_file, application_file, root_gradle_file)):
     raise SystemExit("Submódulo QubeVM não foi inicializado corretamente.")
+
+# Add Google's documented Maven Central mirror as a fallback for transient
+# Central resolution failures in hosted CI runners. Keep Google's Android Maven
+# repository and canonical Maven Central as additional sources.
+root_gradle = root_gradle_file.read_text(encoding="utf-8")
+maven_central_line = "        mavenCentral()"
+if root_gradle.count(maven_central_line) != 2:
+    raise SystemExit("Esperava duas declarações mavenCentral() no build.gradle raiz.")
+root_gradle = root_gradle.replace(
+    maven_central_line,
+    '        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }\\n'
+    + maven_central_line,
+)
+root_gradle_file.write_text(root_gradle, encoding="utf-8")
 
 gradle = gradle_file.read_text(encoding="utf-8")
 gradle = replace_once(

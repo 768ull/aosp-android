@@ -136,7 +136,37 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           QEMU_VERSION: "11.1.3"
         run: |
-          bash ./gradlew --no-daemon --stacktrace :qube-android-app:assembleRelease -PuseVenus=false -PqemuVersion=11.1.3
+          set -euo pipefail
+          GRADLE_LOG="$RUNNER_TEMP/android11-gradle-build.log"
+          GRADLE_ARGS=(--no-daemon --stacktrace :qube-android-app:assembleRelease -PuseVenus=false -PqemuVersion=11.1.3)
+
+          for attempt in 1 2 3; do
+            if [[ "$attempt" -gt 1 ]]; then
+              echo "Nova tentativa $attempt/3 com atualização dos metadados de dependências Maven."
+              GRADLE_ARGS+=(--refresh-dependencies)
+              sleep $((attempt * 10))
+            fi
+
+            set +e
+            bash ./gradlew "${GRADLE_ARGS[@]}" 2>&1 | tee "$GRADLE_LOG"
+            GRADLE_STATUS=${PIPESTATUS[0]}
+            set -e
+
+            if [[ "$GRADLE_STATUS" -eq 0 ]]; then
+              exit 0
+            fi
+
+            if ! grep -Eqi "Could not find |Could not GET |Could not resolve all artifacts|Resource missing|Received status code [45][0-9][0-9]" "$GRADLE_LOG"; then
+              echo "Falha de compilação não relacionada à resolução remota de dependências; não será repetida automaticamente." >&2
+              exit "$GRADLE_STATUS"
+            fi
+
+            if [[ "$attempt" -eq 3 ]]; then
+              echo "As dependências Maven continuaram indisponíveis após três tentativas." >&2
+              exit "$GRADLE_STATUS"
+            fi
+            echo "Falha temporária ao baixar dependências Maven; será tentado novamente."
+          done
 
       - name: Apply APK signatures explicitly (V1, V2, V3 and V4)
         shell: bash
