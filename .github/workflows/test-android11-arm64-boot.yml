@@ -166,7 +166,8 @@ jobs:
             -no-snapshot \
             -accel off \
             -gpu swiftshader_indirect \
-            -verbose > "$LOG" 2>&1 &
+            -verbose \
+            -qemu -accel tcg > "$LOG" 2>&1 &
           EMULATOR_PID=$!
           echo "$EMULATOR_PID" > "$RUNNER_TEMP/android11-emulator.pid"
           cleanup() {
