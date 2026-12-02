@@ -1,5 +1,5 @@
-name: Manual diagnostic — upstream QEMU 11.1.3 without Ranchu devices
-run-name: "Manual diagnostic — upstream QEMU 11.1.3 (execução #${{ github.run_number }})"
+name: Manual diagnostic — upstream QEMU 11.1.3 Ranchu compatibility audit
+run-name: "QEMU 11.1.3 — auditoria Ranchu (execução #${{ github.run_number }})"
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   qemu-boot:
-    name: QEMU 11.1.3 — boot Android 11 ARM64 com TCG
+    name: QEMU 11.1.3 — auditoria de dispositivos Ranchu
     runs-on: macos-latest
     timeout-minutes: 100
     steps:
@@ -162,6 +162,26 @@ jobs:
         env:
           BOOT_TIMEOUT_SECONDS: "3000"
         run: bash scripts/test-android11-qemu-boot.sh
+
+      - name: Publish Ranchu compatibility result in Actions summary
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          RESULT="$RUNNER_TEMP/android11-qemu-test/RESULT.txt"
+          {
+            echo "## QEMU 11.1.3 — Android 11/Ranchu compatibility"
+            echo
+            if [[ -s "$RESULT" ]]; then
+              echo 'Resultado registrado pelo teste:'
+              echo
+              echo '~~~text'
+              cat "$RESULT"
+              echo '~~~'
+            else
+              echo "O teste não produziu RESULT.txt. Consulte os logs da etapa anterior."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload QEMU Android 11 boot diagnostics
         if: always()
