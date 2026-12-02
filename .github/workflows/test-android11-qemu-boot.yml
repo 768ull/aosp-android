@@ -9,6 +9,7 @@ on:
     paths:
       - ".github/workflows/test-android11-qemu-boot.yml"
       - "scripts/test-android11-qemu-boot.sh"
+      - "scripts/patch-qemu-ranchu.py"
       - "scripts/build-qemu-engine.sh"
 
 permissions:
