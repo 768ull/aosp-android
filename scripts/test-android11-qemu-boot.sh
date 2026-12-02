@@ -115,7 +115,7 @@ echo "Iniciando Android 11 ARM64 com QEMU 11.1.3 em TCG multithread."
   -netdev user,id=mynet \
   -device virtio-net-device,netdev=mynet \
   -show-cursor \
-  -display cocoa,gl=on \
+  -display cocoa,gl=es \
   -serial "file:$BOOT_LOG" \
   -monitor none \
   -no-reboot \
