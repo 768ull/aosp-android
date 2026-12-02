@@ -1,4 +1,4 @@
-name: Probe current ARM64 Cuttlefish CI endpoint
+name: Inspect Android CI branch catalog
 on:
   push:
     branches:
@@ -8,28 +8,31 @@ on:
 permissions:
   contents: read
 jobs:
-  probe:
+  inspect:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - name: Resolve current Cuttlefish ARM64 build endpoint
+      - name: Inspect branch grid pages and embedded build metadata
         shell: bash
         run: |
           set -euo pipefail
-          URL="https://ci.android.com/builds/branches/aosp-android-latest-release/aosp_cf_arm64_only_phone-userdebug/latest"
-          curl --fail --location --silent --show-error --max-time 60 -D "$RUNNER_TEMP/headers.txt" "$URL" -o "$RUNNER_TEMP/body.html"
-          echo "HTTP response headers:"
-          cat "$RUNNER_TEMP/headers.txt"
-          echo "Artifact/build references in returned HTML:"
-          grep -Eio '.{0,120}(aosp_cf_arm64_only_phone-img|cvd-host_package|buildId|build_id|[0-9]{7,}).{0,180}' "$RUNNER_TEMP/body.html" | head -60 || true
-          echo "Page title and initial response:"
-          head -c 3000 "$RUNNER_TEMP/body.html"
-      - name: Upload endpoint response
+          mkdir -p "$RUNNER_TEMP/android-ci"
+          for branch in android11-release android11-qpr3-release aosp-android-latest-release; do
+            url="https://ci.android.com/builds/branches/$branch/grid"
+            safe="${branch//[^a-zA-Z0-9_-]/_}"
+            echo "===== $url ====="
+            curl --location --silent --show-error --max-time 45 "$url" -o "$RUNNER_TEMP/android-ci/$safe.html"
+            echo "HTML bytes: $(wc -c < "$RUNNER_TEMP/android-ci/$safe.html")"
+            echo "Matches for target/build metadata:"
+            grep -Eio '.{0,140}(aosp_cf_arm64_phone|aosp_cf_arm64_only_phone|userdebug|buildId|build_id|api/|\.json).{0,180}' "$RUNNER_TEMP/android-ci/$safe.html" | head -80 || true
+            echo "External script URLs:"
+            grep -Eo '<script[^>]+src="[^"]+' "$RUNNER_TEMP/android-ci/$safe.html" | sed -E 's/.*src="//' | head -40 || true
+          done
+      - name: Upload Android CI catalog response
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: current-cuttlefish-ci-endpoint
-          path: |
-            ${{ runner.temp }}/headers.txt
-            ${{ runner.temp }}/body.html
+          name: android-ci-branch-grid-inspection
+          path: "${{ runner.temp }}/android-ci/"
           if-no-files-found: warn
           retention-days: 3
