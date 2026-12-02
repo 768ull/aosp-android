@@ -63,10 +63,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/android11-artifact" "$RUNNER_TEMP/android11-image"
-          gh run download "$ANDROID11_IMAGE_RUN_ID" \
+          if gh run download "$ANDROID11_IMAGE_RUN_ID" \
             --repo "$GITHUB_REPOSITORY" \
-            --name android11-aosp-arm64-sdk-image \
-            --dir "$RUNNER_TEMP/android11-artifact"
+            --name android11-aosp-arm64-qemu-guest \
+            --dir "$RUNNER_TEMP/android11-artifact"; then
+            echo "Usando payload compacto QCOW2 para QEMU."
+          else
+            echo "Payload QCOW2 ainda indisponível; usando imagem SDK RAW."
+            gh run download "$ANDROID11_IMAGE_RUN_ID" \
+              --repo "$GITHUB_REPOSITORY" \
+              --name android11-aosp-arm64-sdk-image \
+              --dir "$RUNNER_TEMP/android11-artifact"
+          fi
           PACKAGE="$(find "$RUNNER_TEMP/android11-artifact" -type f -name '*.zip' -print -quit)"
           if [[ -z "$PACKAGE" ]]; then
             echo "O artefato não contém o ZIP da imagem Android 11." >&2
