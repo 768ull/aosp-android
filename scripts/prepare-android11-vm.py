@@ -55,19 +55,37 @@ gradle, count = signing_block.subn(replacement, gradle, count=1)
 if count != 1:
     raise SystemExit("Não foi possível substituir a configuração de assinatura do QubeVM.")
 gradle = replace_once(gradle, "    compileSdk = 37", "    compileSdk = 36", "compileSdk")
-gradle = replace_once(gradle, "    targetSdk = 37", "    targetSdk = 36", "targetSdk")
+gradle = replace_once(gradle, "    targetSdk = 37", "    targetSdk = 34", "targetSdk compatível com Android 14")
+gradle = replace_once(
+    gradle,
+    "    ndkVersion = rootProject.ext.ndkVersion\\n",
+    "    ndkVersion = rootProject.ext.ndkVersion\\n\\n"
+    "    // Use conventional extraction of .so files for vendor PackageInstaller compatibility.\\n"
+    "    packaging {\\n"
+    "        jniLibs {\\n"
+    "            useLegacyPackaging = true\\n"
+    "        }\\n"
+    "    }\\n",
+    "configuração de empacotamento nativo",
+)
 gradle_file.write_text(gradle, encoding="utf-8")
 
 # The library module also uses compileSdk/targetSdk. Keep both modules aligned
 # with the stable SDK packages installed by the workflow.
 lib_gradle = lib_gradle_file.read_text(encoding="utf-8")
 lib_gradle = replace_once(lib_gradle, "    compileSdk = 37", "    compileSdk = 36", "compileSdk da biblioteca")
-lib_gradle = replace_once(lib_gradle, "        targetSdk = 37", "        targetSdk = 36", "targetSdk da biblioteca")
+lib_gradle = replace_once(lib_gradle, "        targetSdk = 37", "        targetSdk = 34", "targetSdk da biblioteca compatível com Android 14")
 lib_gradle_file.write_text(lib_gradle, encoding="utf-8")
 
 manifest = manifest_file.read_text(encoding="utf-8")
-manifest = replace_once(manifest, 'android:versionCode="70106"', 'android:versionCode="1"', "versionCode")
-manifest = replace_once(manifest, 'android:versionName="7.1.6"', 'android:versionName="0.1.0"', "versionName")
+manifest = replace_once(manifest, 'android:versionCode="70106"', 'android:versionCode="2"', "versionCode")
+manifest = replace_once(manifest, 'android:versionName="7.1.6"', 'android:versionName="0.1.1"', "versionName")
+manifest = replace_once(
+    manifest,
+    '<application android:label="@string/app_name">',
+    '<application android:label="@string/app_name" android:extractNativeLibs="true">',
+    "extração compatível das bibliotecas nativas",
+)
 manifest_file.write_text(manifest, encoding="utf-8")
 
 strings = strings_file.read_text(encoding="utf-8")

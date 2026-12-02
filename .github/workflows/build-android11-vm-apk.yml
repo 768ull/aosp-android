@@ -188,6 +188,29 @@ jobs:
             exit 1
           }
 
+      - name: Validate APK package compatibility for Android 14
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUTPUT_DIR="runtime/qubevm/qube-android-app/build/outputs/apk/release"
+          mapfile -t APK_FILES < <(find "$OUTPUT_DIR" -maxdepth 1 -type f -name "*.apk" -print | sort)
+          [[ "${#APK_FILES[@]}" -eq 1 ]]
+          APK="${APK_FILES[0]}"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          AAPT="$SDK_ROOT/build-tools/36.0.0/aapt"
+          ZIPALIGN="$SDK_ROOT/build-tools/36.0.0/zipalign"
+          test -x "$AAPT"
+          test -x "$ZIPALIGN"
+
+          "$ZIPALIGN" -c -v 4 "$APK"
+          BADGING="$RUNNER_TEMP/android11-apk-badging.txt"
+          "$AAPT" dump badging "$APK" | tee "$BADGING"
+          grep -Fq "package: name='org.aosp.android11vm' versionCode='2' versionName='0.1.1'" "$BADGING"
+          grep -Fq "sdkVersion:'30'" "$BADGING"
+          grep -Fq "targetSdkVersion:'34'" "$BADGING"
+          grep -Fq "native-code: 'arm64-v8a'" "$BADGING"
+          echo "Manifesto, SDK mínimo/alvo, ABI ARM64 e alinhamento ZIP validados."
+
       - name: Verify APK signatures V1, V2, V3 and V4
         shell: bash
         run: |
