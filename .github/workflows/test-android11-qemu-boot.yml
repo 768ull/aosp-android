@@ -1,4 +1,6 @@
 name: Manual diagnostic — upstream QEMU 11.1.3 Ranchu compatibility audit
+
+# Ranchu debug output is captured through the guest's existing PL011 serial console (ttyAMA0).
 run-name: "QEMU 11.1.3 — auditoria Ranchu (execução #${{ github.run_number }})"
 
 on:
