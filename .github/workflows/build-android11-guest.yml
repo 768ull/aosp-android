@@ -131,6 +131,22 @@ jobs:
           test -s "$RUNNER_TEMP/Android11-AOSP-ARM64-SDK-image.zip"
           ls -lh "$RUNNER_TEMP/Android11-AOSP-ARM64-SDK-image.zip"
 
+      - name: Upload validated Android 11 ARM64 guest image
+        uses: actions/upload-artifact@v4
+        with:
+          name: android11-aosp-arm64-sdk-image
+          path: ${{ runner.temp }}/Android11-AOSP-ARM64-SDK-image.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Free temporary copy before QEMU image compression
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/Android11-AOSP-ARM64-SDK-image.zip"
+          rm -rf "$RUNNER_TEMP/android11-aosp-arm64-sdk-image"
+          df -h "$RUNNER_TEMP"
+
       - name: Create compressed QEMU Android 11 guest payload
         shell: bash
         run: |
@@ -168,14 +184,6 @@ jobs:
         with:
           name: android11-aosp-arm64-qemu-guest
           path: ${{ runner.temp }}/Android11-AOSP-ARM64-QEMU-guest.zip
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 30
-      - name: Upload validated Android 11 ARM64 guest image
-        uses: actions/upload-artifact@v4
-        with:
-          name: android11-aosp-arm64-sdk-image
-          path: ${{ runner.temp }}/Android11-AOSP-ARM64-SDK-image.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
