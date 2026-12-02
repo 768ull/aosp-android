@@ -154,7 +154,7 @@ shutil.copyfile(profile_source, profile_target)
 
 # Android SDK guest storage is attached through virtio-mmio block devices.
 executor = executor_file.read_text(encoding="utf-8")
-drive_marker = '            String cache = QubeSettingsManager.getDiskCache(QubeApplication.getInstance());\n'
+drive_marker = 'String cache = QubeSettingsManager.getDiskCache(QubeApplication.getInstance());'
 drive_patch = '''            String cache = QubeSettingsManager.getDiskCache(QubeApplication.getInstance());
             if ("virtio-blk-device".equals(hdInterface) || "virtio-blk-device-ro".equals(hdInterface)) {
                 String driveId = "hd" + index;
