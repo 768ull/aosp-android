@@ -58,14 +58,14 @@ gradle = replace_once(gradle, "    compileSdk = 37", "    compileSdk = 36", "com
 gradle = replace_once(gradle, "    targetSdk = 37", "    targetSdk = 34", "targetSdk compatível com Android 14")
 gradle = replace_once(
     gradle,
-    "    ndkVersion = rootProject.ext.ndkVersion\\n",
-    "    ndkVersion = rootProject.ext.ndkVersion\\n\\n"
-    "    // Use conventional extraction of .so files for vendor PackageInstaller compatibility.\\n"
-    "    packaging {\\n"
-    "        jniLibs {\\n"
-    "            useLegacyPackaging = true\\n"
-    "        }\\n"
-    "    }\\n",
+    "    ndkVersion = rootProject.ext.ndkVersion\n",
+    "    ndkVersion = rootProject.ext.ndkVersion\n\n"
+    "    // Use conventional extraction of .so files for vendor PackageInstaller compatibility.\n"
+    "    packaging {\n"
+    "        jniLibs {\n"
+    "            useLegacyPackaging = true\n"
+    "        }\n"
+    "    }\n",
     "configuração de empacotamento nativo",
 )
 gradle_file.write_text(gradle, encoding="utf-8")
