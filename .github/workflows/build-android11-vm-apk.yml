@@ -8,7 +8,8 @@ on:
     paths:
       - ".github/workflows/build-android11-vm-apk.yml"
       - ".gitmodules"
-      - "scripts/**"
+      - "scripts/build-qemu-engine.sh"
+      - "scripts/prepare-android11-vm.py"
       - "README-ANDROID11-VM.md"
 
 permissions:
