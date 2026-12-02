@@ -281,20 +281,7 @@ void ranchu_fdt_setup(void *fdt)
                              "android,firmware");
     qemu_fdt_setprop_string(fdt, "/firmware/android", "hardware", "ranchu");
 
-    for (i = 0; i < ARRAY_SIZE(goldfish_nodes); i++) {
-        const RanchuGoldfishNode *node = &goldfish_nodes[i];
-        g_autofree char *path = g_strdup_printf("/%s@%" PRIx64,
-                                                node->node_name, node->base);
-
-        qemu_fdt_add_subnode(fdt, path);
-        qemu_fdt_setprop(fdt, path, "compatible", node->compatible,
-                         node->compatible_size);
-        qemu_fdt_setprop_sized_cells(fdt, path, "reg",
-                                     2, node->base, 2, node->size);
-        qemu_fdt_setprop_cells(fdt, path, "interrupts",
-                               0, node->irq, 4); /* SPI, level-high */
-        qemu_fdt_setprop_string(fdt, path, "status", "okay");
-    }
+    /* Device nodes are emitted when the matching MMIO devices are realized. */
 }
 
 void ranchu_create_devices(VirtMachineState *vms)
