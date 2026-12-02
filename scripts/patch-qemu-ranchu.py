@@ -166,8 +166,17 @@ static uint64_t ranchu_goldfish_read(void *opaque, hwaddr offset,
         }
         return 0;
     } else if (g_str_equal(name, "goldfish_pipe")) {
-        /* Pipe command execution and host service routing are not implemented. */
-        return 0;
+        /*
+         * Android 11's goldfish_pipe driver writes PIPE_DRIVER_VERSION=4
+         * and selects its v2 ABI when the device reports
+         * PIPE_CURRENT_DEVICE_VERSION=2. The v1 init path in this guest
+         * dereferences an unset base pointer during setup_access_params_addr.
+         * V2 initialization records the MMIO base and safely completes; the
+         * pipe command/service transport remains a separate implementation.
+         */
+        if (offset == 0x24) {
+            return 2; /* PIPE_CURRENT_DEVICE_VERSION */
+        }
     } else if (g_str_equal(name, "goldfish_sync")) {
         /* Fence/timeline service is not implemented in this first stage. */
         return 0;
